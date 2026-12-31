@@ -1,4 +1,4 @@
-const CACHE_NAME = 'momentum-fitness-v2';
+const CACHE_NAME = 'momentum-fitness-v5';
 const ASSETS = [
   './',
   './index.html',

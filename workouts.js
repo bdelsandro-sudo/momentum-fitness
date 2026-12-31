@@ -6,7 +6,7 @@ window.MOMENTUM_DATA = (() => {
     age: 42,
     heightCm: 179,
     weightKg: 97.1,
-    restingHr: 55,
+    restingHr: 54,
     poolLengthM: 27,
     startDate: new Date().toISOString().slice(0, 10),
     hrMethod: 'hrr' // 'hrr' (Karvonen) or 'max' (% of Max HR)
@@ -15,7 +15,7 @@ window.MOMENTUM_DATA = (() => {
   // Calculate Garmin Venu 2 HR zones using Tanaka Max HR (208 - 0.7 * age)
   function calculateHrZones(profile) {
     const age = Number(profile.age) || 42;
-    const rhr = Number(profile.restingHr) || 55;
+    const rhr = Number(profile.restingHr) || 54;
     const maxHr = Math.round(208 - 0.7 * age);
     const hrr = maxHr - rhr;
 
@@ -30,61 +30,95 @@ window.MOMENTUM_DATA = (() => {
       };
     }
 
-    // Karvonen / Heart Rate Reserve (more accurate with a resting HR in the 50s)
+    // Calibrated Karvonen HR Reserve (Zone 2 = 55–66% HRR -> ~123–136 bpm at RHR 54)
     const calc = (pct) => Math.round(rhr + hrr * pct);
     return {
       maxHr,
       rhr,
-      z1: [calc(0.50), calc(0.60)],
-      z2: [calc(0.60), calc(0.70)],
-      z3: [calc(0.70), calc(0.80)],
-      z4: [calc(0.80), calc(0.90)]
+      z1: [calc(0.40), calc(0.54)],
+      z2: [calc(0.55), calc(0.66)],
+      z3: [calc(0.67), calc(0.78)],
+      z4: [calc(0.79), calc(0.90)]
     };
   }
 
-  // 4-Week Ramp-Up Progression Modifiers
-  const WEEK_PHASES = [
+  // Multi-Month Progression Engine (Month 1 -> Month 2 -> Month 3+ with smart deloads)
+  // Plus adaptive `fitnessLevel` (-1..+5) adjusted automatically from Effort (RPE) check-ins.
+  const MONTH_BLOCKS = [
     {
-      week: 1,
-      name: 'Week 1: Easy Entry',
-      tagline: 'Show up and finish feeling better than when you started.',
-      strengthSets: 2,
-      cardioMinutes: 22,
-      weekendMinutes: 30,
-      swimLaps: 16, // 16 * 27m = 432m
-      intensityNote: 'Keep effort at 6/10. Leave 3+ reps in the tank.'
+      month: 1,
+      title: 'Month 1: Foundation & Habit',
+      summary: 'Build consistency, hit true Zone 2 (123–136 bpm), protect your shoulder, and kickstart HDL/LDL improvements.',
+      weeks: [
+        { weekInMonth: 1, name: 'M1 · Week 1: Strong Start', tagline: '30 min steady Zone 2 cardio & 2 strength sets — build the rhythm.', strengthSets: 2, cardioMinutes: 30, weekendMinutes: 38, swimLaps: 20, intervalCue: null, intensityNote: 'Aim for 123–136 bpm on cardio using incline, bike, row, or mountain climb.' },
+        { weekInMonth: 2, name: 'M1 · Week 2: Build the Groove', tagline: 'Consistency locks in; energy and sleep start improving.', strengthSets: 3, cardioMinutes: 32, weekendMinutes: 42, swimLaps: 24, intervalCue: null, intensityNote: 'Add a third set on strength. Hold steady Zone 2 on cardio.' },
+        { weekInMonth: 3, name: 'M1 · Week 3: Steady Momentum', tagline: 'Metabolic shift kicks in — great for HDL/LDL cholesterol.', strengthSets: 3, cardioMinutes: 34, weekendMinutes: 46, swimLaps: 26, intervalCue: 'Optional: add 3×1-min Zone 3 pushes mid-session.', intensityNote: 'Slightly heavier weight or +2 reps. Optional brisk pushes.' },
+        { weekInMonth: 4, name: 'M1 · Week 4: Consolidate & Measure', tagline: 'Lock in Month 1 and review your mood, energy & weight trend.', strengthSets: 3, cardioMinutes: 35, weekendMinutes: 50, swimLaps: 28, intervalCue: null, intensityNote: 'Smooth, confident pace. Log a weigh-in at the end of the week.' }
+      ]
     },
     {
-      week: 2,
-      name: 'Week 2: Build the Groove',
-      tagline: 'Consistency locks in; energy and sleep start improving.',
-      strengthSets: 3,
-      cardioMinutes: 26,
-      weekendMinutes: 35,
-      swimLaps: 20, // 20 * 27m = 540m
-      intensityNote: 'Add a third set on strength. Keep cardio conversational.'
+      month: 2,
+      title: 'Month 2: Aerobic & Strength Build',
+      summary: 'Longer Zone 2 sessions (36–42 min), introductory Zone 3/4 intervals on Tuesdays, and progressive strength loads.',
+      weeks: [
+        { weekInMonth: 1, name: 'M2 · Week 1: Aerobic Step-Up', tagline: 'Step into Month 2 with longer steady cardio and progressive weights.', strengthSets: 3, cardioMinutes: 36, weekendMinutes: 50, swimLaps: 28, intervalCue: 'Tuesday upgrade: include 4×90-sec Zone 3 brisk intervals (2 min easy between).', intensityNote: 'Aim to add +2 reps or +2 kg on lifts where last time felt smooth.' },
+        { weekInMonth: 2, name: 'M2 · Week 2: Engine Builder', tagline: 'Higher calorie burn per session with the same low joint stress.', strengthSets: 3, cardioMinutes: 38, weekendMinutes: 55, swimLaps: 30, intervalCue: 'Tuesday upgrade: 4×2-min Zone 3–4 intervals (2 min easy between).', intensityNote: 'Keep Thursday pure Zone 2 so recovery stays effortless.' },
+        { weekInMonth: 3, name: 'M2 · Week 3: Peak Build', tagline: 'Strongest week of Month 2 — push slightly on lifts and hills.', strengthSets: 3, cardioMinutes: 42, weekendMinutes: 60, swimLaps: 34, intervalCue: 'Tuesday upgrade: 5×2-min Zone 3–4 intervals (2 min easy between).', intensityNote: 'Challenge yourself on compound lifts while keeping shoulder 100% pain-free.' },
+        { weekInMonth: 4, name: 'M2 · Week 4: Smart Deload', tagline: 'Planned lighter week so joints, shoulder, and energy rebound stronger.', strengthSets: 2, cardioMinutes: 30, weekendMinutes: 40, swimLaps: 22, intervalCue: null, isDeload: true, intensityNote: 'Deload week: drop 1 set and keep cardio easy Zone 2.' }
+      ]
     },
     {
-      week: 3,
-      name: 'Week 3: Steady Momentum',
-      tagline: 'Metabolic shift kicks in — great for HDL/LDL cholesterol.',
-      strengthSets: 3,
-      cardioMinutes: 30,
-      weekendMinutes: 40,
-      swimLaps: 24, // 24 * 27m = 648m
-      intensityNote: 'Slightly heavier weight or +2 reps. Optional 3×1-min brisker pushes.'
-    },
-    {
-      week: 4,
-      name: 'Week 4: Consolidate & Measure',
-      tagline: 'Lock in the habit and review your 1-month mood, energy & weight trend.',
-      strengthSets: 3,
-      cardioMinutes: 32,
-      weekendMinutes: 45,
-      swimLaps: 26, // 26 * 27m = 702m
-      intensityNote: 'Smooth, confident pace. Log a weigh-in at the end of the week.'
+      month: 3,
+      title: 'Month 3+: Performance & Longevity',
+      summary: 'Sustained fat loss, VO2 max intervals (Norwegian-style), 3–4 strength sets, and automatic deloads every 4th week.',
+      weeks: [
+        { weekInMonth: 1, name: 'M3+ · Week 1: Strong Base', tagline: 'Longer aerobic engine + 3–4 sets on primary lifts.', strengthSets: 3, cardioMinutes: 40, weekendMinutes: 55, swimLaps: 32, intervalCue: 'Tuesday intervals: 4×3-min Zone 3–4 (2 min easy between).', intensityNote: 'Beat your last logged weight or reps on at least 2 exercises.' },
+        { weekInMonth: 2, name: 'M3+ · Week 2: VO2 & Strength Push', tagline: 'Time-efficient high-ROI intervals + progressive strength.', strengthSets: 4, cardioMinutes: 44, weekendMinutes: 60, swimLaps: 34, intervalCue: 'Tuesday intervals: 4×3-min Zone 4 (3 min easy between).', intensityNote: '4 sets on main lifts. Use rest timer so form stays crisp.' },
+        { weekInMonth: 3, name: 'M3+ · Week 3: Peak Challenge', tagline: 'Peak week before deload — test your mountain stairs or road bike.', strengthSets: 4, cardioMinutes: 48, weekendMinutes: 65, swimLaps: 38, intervalCue: 'Tuesday intervals: 4×4-min Zone 4 (3 min easy between — gold-standard VO2 max).', intensityNote: 'Strongest week of the cycle. Shoulder safety always comes first.' },
+        { weekInMonth: 4, name: 'M3+ · Week 4: Smart Deload', tagline: 'Recover, absorb gains, and prepare for the next progression cycle.', strengthSets: 2, cardioMinutes: 32, weekendMinutes: 42, swimLaps: 24, intervalCue: null, isDeload: true, intensityNote: 'Deload week: easy movement, great sleep, log weight & labs.' }
+      ]
     }
   ];
+
+  // Keep WEEK_PHASES alias for Month 1 quick reference
+  const WEEK_PHASES = MONTH_BLOCKS[0].weeks.map((w, i) => ({ ...w, week: i + 1 }));
+
+  function getProgramPhase(totalWeeksElapsed, fitnessLevel = 0) {
+    const safeWeeks = Math.max(0, Number(totalWeeksElapsed) || 0);
+    const monthNum = Math.floor(safeWeeks / 4) + 1;
+    const weekInMonth = (safeWeeks % 4) + 1; // 1..4
+    const blockIdx = Math.min(monthNum - 1, MONTH_BLOCKS.length - 1);
+    const block = MONTH_BLOCKS[blockIdx];
+    const base = block.weeks[weekInMonth - 1];
+    const lvl = Math.max(-1, Math.min(5, Number(fitnessLevel) || 0));
+
+    // Apply adaptive level scaling (gentler during deload weeks)
+    const scale = base.isDeload ? 0.5 : 1;
+    const cardioMinutes = Math.max(16, Math.round(base.cardioMinutes + lvl * 4 * scale));
+    const weekendMinutes = Math.max(20, Math.round(base.weekendMinutes + lvl * 5 * scale));
+    const swimLaps = Math.max(10, Math.round(base.swimLaps + lvl * 4 * scale));
+    let strengthSets = base.strengthSets;
+    if (!base.isDeload && lvl >= 2) strengthSets = Math.min(4, strengthSets + 1);
+    if (lvl <= -1) strengthSets = Math.max(2, strengthSets - 1);
+
+    const displayMonth = monthNum;
+    const name = monthNum > 3
+      ? `M${displayMonth} · Week ${weekInMonth}: ${base.name.split(': ')[1]}`
+      : base.name;
+
+    return {
+      ...base,
+      name,
+      month: displayMonth,
+      week: weekInMonth,
+      blockTitle: monthNum > 3 ? `Month ${displayMonth}: Performance & Longevity` : block.title,
+      fitnessLevel: lvl,
+      strengthSets,
+      cardioMinutes,
+      weekendMinutes,
+      swimLaps
+    };
+  }
 
   // Standalone 5-Minute Shoulder Prehab (Resistance Band + Yoga Mat)
   const SHOULDER_PREHAB = {
@@ -181,26 +215,26 @@ window.MOMENTUM_DATA = (() => {
       type: 'cardio',
       title: 'Zone 2 Cardio: Cholesterol Crusher',
       shortTitle: 'Zone 2 Cardio',
-      benefit: 'Conversational-pace cardio is the #1 driver for raising HDL & lowering triglycerides.',
-      garminProfile: 'Indoor Bike / Treadmill / Row / Pool Swim',
+      benefit: 'Continuous resistance or steep incline gets your HR cleanly into Zone 2 (123–136 bpm) — the #1 driver for raising HDL & lowering triglycerides.',
+      garminProfile: 'Treadmill / Bike Indoor / Row / Pool Swim',
       targetZone: 'z2',
       variants: {
+        treadmill: {
+          label: 'Steep Incline Walk',
+          garminProfile: 'Treadmill',
+          exercises: [
+            { name: 'Warm-up Walk (2% incline)', sets: 1, reps: '4 min', restSec: 0, cue: 'Comfortable pace (4.5–5.0 km/h).' },
+            { name: 'Steep Incline Walk (6–10% grade)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Adjust incline (6–10%) until Venu 2 sits steadily at 123–136 bpm. Zero running impact!' },
+            { name: 'Flat Cool-down Walk', sets: 1, reps: '3 min', restSec: 0, cue: '0% incline, easy breath.' }
+          ]
+        },
         bike: {
           label: 'Exercise Bike',
           garminProfile: 'Bike Indoor',
           exercises: [
-            { name: 'Easy Spin Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Light resistance, loosen up the legs.' },
-            { name: 'Steady Zone 2 Ride (Podcast / TV Friendly)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Keep HR in Zone 2. You should be able to speak full sentences.' },
+            { name: 'Easy Spin Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Light resistance, 75–85 rpm.' },
+            { name: 'Steady Zone 2 Ride (Podcast / TV Friendly)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Dial resistance up until HR settles at 123–136 bpm. You should still speak in sentences.' },
             { name: 'Cool-down Spin', sets: 1, reps: '3 min', restSec: 0, cue: 'Drop resistance and let HR come down smoothly.' }
-          ]
-        },
-        treadmill: {
-          label: 'Incline Walk',
-          garminProfile: 'Treadmill',
-          exercises: [
-            { name: 'Flat Walk Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Comfortable pace (4.5–5.0 km/h).' },
-            { name: 'Incline Brisk Walk (3–6% grade)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Incline raises HR into Zone 2 without any jogging impact on joints.' },
-            { name: 'Flat Cool-down Walk', sets: 1, reps: '3 min', restSec: 0, cue: '0% incline, easy breath.' }
           ]
         },
         row: {
@@ -208,7 +242,7 @@ window.MOMENTUM_DATA = (() => {
           garminProfile: 'Row Indoor',
           exercises: [
             { name: 'Easy Technical Rowing Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Damper 4–5, smooth legs-back-arms sequence.' },
-            { name: 'Steady Zone 2 Row (18–22 spm)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Slow recovery forward; keep shoulders relaxed and down (no shrugging).' },
+            { name: 'Steady Zone 2 Row (18–22 spm)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Drive firmly with the legs; keep shoulders relaxed and down (no shrugging).' },
             { name: 'Easy Cool-down', sets: 1, reps: '3 min', restSec: 0, cue: 'Very light strokes.' }
           ]
         },
@@ -223,11 +257,11 @@ window.MOMENTUM_DATA = (() => {
           ]
         },
         minimal: {
-          label: 'Low Energy (10 Min)',
-          garminProfile: 'Walk',
-          durationFixed: 10,
+          label: 'Low Energy (12 Min)',
+          garminProfile: 'Treadmill / Walk',
+          durationFixed: 12,
           exercises: [
-            { name: '10-Min Neighborhood or Treadmill Walk', sets: 1, reps: '10 min', restSec: 0, cue: 'Put on a podcast or song playlist. Even 10 minutes improves mood and blood lipids.' }
+            { name: '12-Min Incline Walk or Brisk Walk', sets: 1, reps: '12 min', restSec: 0, cue: 'Put on a podcast. Even 12 minutes protects the habit and lifts mood.' }
           ]
         }
       }
@@ -267,35 +301,35 @@ window.MOMENTUM_DATA = (() => {
       type: 'cardio',
       title: 'Zone 2 Cardio: Mood & Energy Boost',
       shortTitle: 'Zone 2 Mix',
-      benefit: 'Pick whichever option sounds least annoying today — variety keeps adherence high and directly helps HDL/LDL cholesterol.',
-      garminProfile: 'Walk / Bike / Treadmill / Row / Pool Swim',
+      benefit: 'Pick whichever continuous-load option sounds best today — incline, bike, mountain stairs, row, swim, or weighted ruck.',
+      garminProfile: 'Treadmill / Bike / Hike / Row / Swim / Walk',
       targetZone: 'z2',
       variants: {
-        walk: {
-          label: 'Neighborhood Walk',
-          garminProfile: 'Walk',
+        treadmill: {
+          label: 'Steep Incline Walk',
+          garminProfile: 'Treadmill',
           exercises: [
-            { name: 'Easy Start', sets: 1, reps: '4 min', restSec: 0, cue: 'Step outside, cue up a podcast or audiobook.' },
-            { name: 'Brisk Zone 2 Walk', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Walk like you are 5 minutes late for a casual coffee. Check Venu 2 HR.' },
-            { name: 'Easy Stroll Home', sets: 1, reps: '3 min', restSec: 0, cue: 'Relax shoulders and enjoy the post-walk mood lift.' }
+            { name: 'Warm-up Walk (2% incline)', sets: 1, reps: '4 min', restSec: 0, cue: 'Comfortable pace (4.5–5.0 km/h).' },
+            { name: 'Steep Incline Walk (6–10% grade)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Raise incline until Venu 2 sits smoothly at 123–136 bpm — easiest way to hit Zone 2 with zero running impact.' },
+            { name: 'Flat Cool-down Walk', sets: 1, reps: '3 min', restSec: 0, cue: '0% incline, easy breath.' }
           ]
         },
         bike: {
           label: 'Exercise Bike',
           garminProfile: 'Bike Indoor',
           exercises: [
-            { name: 'Easy Spin Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Light legs.' },
-            { name: 'Steady Zone 2 Spin', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Keep HR steady in Zone 2 while watching a show.' },
+            { name: 'Easy Spin Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Light legs, 75–85 rpm.' },
+            { name: 'Steady Zone 2 Spin', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Keep HR steady at 123–136 bpm while watching a show or listening to a podcast.' },
             { name: 'Cool-down', sets: 1, reps: '3 min', restSec: 0, cue: 'Easy spin.' }
           ]
         },
-        treadmill: {
-          label: 'Incline Walk',
-          garminProfile: 'Treadmill',
+        mountain: {
+          label: 'Mountain Climb',
+          garminProfile: 'Hike',
           exercises: [
-            { name: 'Flat Walk Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Comfortable pace (4.5–5.0 km/h).' },
-            { name: 'Incline Brisk Walk (3–6% grade)', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Incline raises HR into Zone 2 without jogging impact on joints.' },
-            { name: 'Flat Cool-down Walk', sets: 1, reps: '3 min', restSec: 0, cue: '0% incline, easy breath.' }
+            { name: 'Approach Walk Warm-up', sets: 1, reps: '4 min', restSec: 0, cue: 'Easy pace to the base of the climb.' },
+            { name: 'Continuous Mountain Paved/Stair Climb', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Continuous elevation gets HR right into 123–136 bpm naturally.' },
+            { name: 'Easy Descent Cool-down', sets: 1, reps: '5 min', restSec: 0, cue: 'Short steps downhill to protect knees.' }
           ]
         },
         row: {
@@ -317,12 +351,21 @@ window.MOMENTUM_DATA = (() => {
             { name: 'Easy Cool-down', sets: 1, reps: '2 laps (54m)', restSec: 0, cue: 'Smooth finish.' }
           ]
         },
-        minimal: {
-          label: 'Low Energy (10 Min)',
+        walk: {
+          label: 'Ruck / Walk-Jog',
           garminProfile: 'Walk',
-          durationFixed: 10,
           exercises: [
-            { name: '10-Min Brisk Walk', sets: 1, reps: '10 min', restSec: 0, cue: 'Out 5 min, back 5 min. Done!' }
+            { name: 'Easy Start', sets: 1, reps: '4 min', restSec: 0, cue: 'Wear a snug 5–8 kg backpack (ruck) OR plan gentle walk-jog intervals.' },
+            { name: 'Weighted Ruck OR 3 min Walk / 45 sec Easy Jog', sets: 1, reps: 'cardio_main', restSec: 0, cue: 'Flat walking alone keeps your HR ~108 bpm; adding a 5–8 kg pack or repeating 3 min brisk walk / 45 sec slow jog lifts HR into Zone 2.' },
+            { name: 'Easy Stroll Home', sets: 1, reps: '3 min', restSec: 0, cue: 'Relax shoulders and enjoy the mood lift.' }
+          ]
+        },
+        minimal: {
+          label: 'Low Energy (12 Min)',
+          garminProfile: 'Walk',
+          durationFixed: 12,
+          exercises: [
+            { name: '12-Min Brisk Walk or Easy Spin', sets: 1, reps: '12 min', restSec: 0, cue: 'Out 6 min, back 6 min. Done!' }
           ]
         }
       }
@@ -451,9 +494,9 @@ window.MOMENTUM_DATA = (() => {
     }
   ];
 
-  // Resolve dynamic sets / durations for a given week (1..4)
-  function resolveWorkout(dayPlan, variantKey, weekNum, poolLengthM = 27) {
-    const phase = WEEK_PHASES[Math.min(Math.max(weekNum, 1), 4) - 1];
+  // Resolve dynamic sets / durations for a given elapsed week & adaptive fitnessLevel
+  function resolveWorkout(dayPlan, variantKey, totalWeeksElapsed, poolLengthM = 27, fitnessLevel = 0) {
+    const phase = getProgramPhase(totalWeeksElapsed, fitnessLevel);
     const keys = Object.keys(dayPlan.variants);
     const chosenKey = dayPlan.variants[variantKey] ? variantKey : keys[0];
     const variant = dayPlan.variants[chosenKey];
@@ -461,7 +504,8 @@ window.MOMENTUM_DATA = (() => {
     let estMinutes = variant.durationFixed || 28;
     if (!variant.durationFixed) {
       if (dayPlan.type === 'strength') {
-        estMinutes = (phase.strengthSets === 2 ? 22 : 28) + (variant.durationOffset || 0);
+        const baseMin = phase.strengthSets === 2 ? 22 : phase.strengthSets === 3 ? 28 : 34;
+        estMinutes = baseMin + (variant.durationOffset || 0);
       } else if (dayPlan.type === 'cardio') {
         estMinutes = phase.cardioMinutes;
       } else if (dayPlan.type === 'outdoor') {
@@ -483,6 +527,11 @@ window.MOMENTUM_DATA = (() => {
       return { ...ex, sets, reps };
     });
 
+    // Show interval upgrade banner on Tuesday cardio (dayIndex 1) when active & not minimal
+    const intervalBanner = (dayPlan.dayIndex === 1 && chosenKey !== 'minimal' && phase.intervalCue)
+      ? phase.intervalCue
+      : null;
+
     return {
       ...dayPlan,
       variantKey: chosenKey,
@@ -492,6 +541,7 @@ window.MOMENTUM_DATA = (() => {
       estMinutes,
       totalSwimLaps: phase.swimLaps,
       totalSwimMeters: phase.swimLaps * poolLengthM,
+      intervalBanner,
       phase,
       exercises
     };
@@ -499,10 +549,12 @@ window.MOMENTUM_DATA = (() => {
 
   return {
     DEFAULT_PROFILE,
+    MONTH_BLOCKS,
     WEEK_PHASES,
     SHOULDER_PREHAB,
     WEEKLY_TEMPLATE,
     calculateHrZones,
+    getProgramPhase,
     resolveWorkout
   };
 })();

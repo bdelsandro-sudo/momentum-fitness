@@ -58,7 +58,9 @@
           weights: Array.isArray(parsed.weights) && parsed.weights.length
             ? parsed.weights
             : [{ date: todayIso, kg: (parsed.profile && parsed.profile.weightKg) || 97.1 }],
-          lipids: Array.isArray(parsed.lipids) ? parsed.lipids : []
+          lipids: Array.isArray(parsed.lipids) ? parsed.lipids : [],
+          progression: { level: 0, lastChangedDate: null, ...(parsed.progression || {}) },
+          exerciseHistory: parsed.exerciseHistory || {}
         };
       }
     } catch (e) {
@@ -70,7 +72,9 @@
       variantPrefs: {},
       dayOverrides: {},
       weights: [{ date: todayIso, kg: DATA.DEFAULT_PROFILE.weightKg }],
-      lipids: []
+      lipids: [],
+      progression: { level: 0, lastChangedDate: null },
+      exerciseHistory: {}
     };
   }
 
@@ -87,11 +91,14 @@
     }
   }
 
-  // Program week number (1..4 cycling smoothly)
-  function getProgramWeekForDate(iso) {
+  // Total elapsed weeks since startDate (0, 1, 2, ... for multi-month progression)
+  function getTotalWeeksElapsed(iso) {
     const diff = daysBetween(state.profile.startDate || todayIso, iso);
-    if (diff < 0) return 1;
-    return (Math.floor(diff / 7) % 4) + 1;
+    return diff < 0 ? 0 : Math.floor(diff / 7);
+  }
+
+  function getPhaseForDate(iso) {
+    return DATA.getProgramPhase(getTotalWeeksElapsed(iso), (state.progression && state.progression.level) || 0);
   }
 
   function getTemplateIndexForDate(iso) {
@@ -105,9 +112,59 @@
     const tplIdx = getTemplateIndexForDate(iso);
     const tpl = DATA.WEEKLY_TEMPLATE[tplIdx];
     const log = state.logs[iso] || {};
-    const weekNum = getProgramWeekForDate(iso);
+    const weeksElapsed = getTotalWeeksElapsed(iso);
     const preferredVariant = log.variantKey || state.variantPrefs[tplIdx] || Object.keys(tpl.variants)[0];
-    return DATA.resolveWorkout(tpl, preferredVariant, weekNum, state.profile.poolLengthM || 27);
+    const lvl = (state.progression && state.progression.level) || 0;
+    return DATA.resolveWorkout(tpl, preferredVariant, weeksElapsed, state.profile.poolLengthM || 27, lvl);
+  }
+
+  // Record a strength exercise weight/reps entry for progressive overload memory
+  function saveExerciseLoad(exerciseName, dateIso, kgVal, repsVal) {
+    if (!kgVal && !repsVal) return;
+    if (!state.exerciseHistory[exerciseName]) state.exerciseHistory[exerciseName] = [];
+    const list = state.exerciseHistory[exerciseName];
+    const idx = list.findIndex((e) => e.date === dateIso);
+    const entry = {
+      date: dateIso,
+      kg: kgVal ? Number(kgVal) : null,
+      reps: repsVal ? Number(repsVal) : null
+    };
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+    list.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function getPreviousExerciseLoad(exerciseName, beforeDateIso) {
+    const list = state.exerciseHistory[exerciseName] || [];
+    const prev = list.filter((e) => e.date < beforeDateIso);
+    return prev.length ? prev[prev.length - 1] : null;
+  }
+
+  function getCurrentExerciseLoad(exerciseName, dateIso) {
+    const list = state.exerciseHistory[exerciseName] || [];
+    return list.find((e) => e.date === dateIso) || null;
+  }
+
+  // Auto-scale progression level based on recent Effort (RPE) check-ins
+  function evaluateAutoProgression(savedIso, savedLog) {
+    if (!state.progression) state.progression = { level: 0, lastChangedDate: null };
+    if (savedLog.type === 'recovery') return null;
+
+    const recentActive = Object.entries(state.logs)
+      .filter(([d, v]) => v && v.completed && v.type !== 'recovery' && d <= savedIso)
+      .sort(([a], [b]) => a.localeCompare(b));
+
+    if (recentActive.length < 2) return null;
+    const lastTwo = recentActive.slice(-2);
+    const bothTooEasy = lastTwo.every(([, v]) => v.effort === 'Too Easy' && v.shoulder !== 'Tweaky');
+    const alreadyChangedRecently = state.progression.lastChangedDate && daysBetween(state.progression.lastChangedDate, savedIso) < 4;
+
+    if (bothTooEasy && !alreadyChangedRecently && state.progression.level < 5) {
+      state.progression.level += 1;
+      state.progression.lastChangedDate = savedIso;
+      return `🚀 2 easy sessions in a row! Intensity leveled up to Level ${state.progression.level >= 0 ? '+' + state.progression.level : state.progression.level}.`;
+    }
+    return null;
   }
 
   // ---------- Toast ----------
@@ -244,9 +301,10 @@
 
   // ---------- Header Update ----------
   function updateHeader() {
-    const currentWeek = getProgramWeekForDate(todayIso);
-    const phase = DATA.WEEK_PHASES[currentWeek - 1];
-    document.getElementById('phase-pill').textContent = `Week ${currentWeek} of 4`;
+    const phase = getPhaseForDate(todayIso);
+    const lvl = (state.progression && state.progression.level) || 0;
+    const lvlTag = lvl !== 0 ? ` · Lvl ${lvl > 0 ? '+' + lvl : lvl}` : '';
+    document.getElementById('phase-pill').textContent = `M${phase.month} · Wk ${phase.week}${lvlTag}`;
     document.getElementById('header-subtitle').textContent = phase.tagline;
   }
 
@@ -276,6 +334,27 @@
       const restBtn = ex.restSec > 0
         ? `<button class="rest-btn" data-rest="${ex.restSec}" data-ex="${ex.name}">⏱ Rest ${ex.restSec}s</button>`
         : '';
+
+      // Show progressive-overload weight/reps logger on strength workouts (skip pure warm-ups)
+      const isTrackableStrength = workout.type === 'strength' && idx > 0;
+      let loadHtml = '';
+      if (isTrackableStrength) {
+        const prev = getPreviousExerciseLoad(ex.name, selectedDate);
+        const cur = getCurrentExerciseLoad(ex.name, selectedDate);
+        const prevText = prev
+          ? `Last: ${prev.kg ? `${prev.kg} kg` : 'BW'}${prev.reps ? ` × ${prev.reps}` : ''} — try +2 reps or +2 kg`
+          : 'Log weight/reps to track progressive overload';
+        loadHtml = `
+          <div class="load-row">
+            <span class="load-last">📈 ${prevText}</span>
+            <input type="number" step="0.5" class="load-input" data-load-kg="${idx}" placeholder="kg" value="${cur && cur.kg != null ? cur.kg : (prev && prev.kg != null ? prev.kg : '')}" aria-label="${ex.name} weight in kg" />
+            <span class="small muted">kg ×</span>
+            <input type="number" class="load-input" data-load-reps="${idx}" placeholder="reps" value="${cur && cur.reps != null ? cur.reps : ''}" aria-label="${ex.name} reps" />
+            <span class="small muted">reps</span>
+          </div>
+        `;
+      }
+
       return `
         <div class="exercise-item ${isDone ? 'done' : ''}">
           <button class="exercise-check" data-check="${idx}" aria-label="Mark ${ex.name} done">${isDone ? '✓' : ''}</button>
@@ -286,6 +365,7 @@
               ${restBtn}
             </div>
             <p class="exercise-cue">${ex.cue}</p>
+            ${loadHtml}
           </div>
         </div>
       `;
@@ -314,14 +394,23 @@
     const completedBanner = log.completed ? `
       <div class="card" style="border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.1);">
         <div class="section-title" style="margin-bottom:4px;">
-          <span>✅ Session Completed</span>
+          <span>✅ ${log.customActivity ? log.customActivity : 'Session Completed'}</span>
           <span class="pill pill-emerald">${log.durationMin || workout.estMinutes} min</span>
         </div>
+        ${(log.distanceKm || log.ascentM) ? `
+          <p class="muted small" style="margin:0 0 4px;">
+            ${log.distanceKm ? `Distance: <strong>${log.distanceKm} km</strong>` : ''}
+            ${log.distanceKm && log.ascentM ? ' · ' : ''}
+            ${log.ascentM ? `Ascent: <strong>${log.ascentM} m</strong>` : ''}
+          </p>
+        ` : ''}
         <p class="muted small" style="margin:0 0 8px;">
           Mood: <strong>${log.mood || '—'}/5</strong> · Energy: <strong>${log.energy || '—'}/5</strong>
+          ${log.effort ? ` · Effort: <strong>${log.effort}</strong>` : ''}
           ${log.avgHr ? ` · Avg HR: <strong>${log.avgHr} bpm</strong>` : ''}
           ${log.shoulder ? ` · Shoulder: <strong>${log.shoulder}</strong>` : ''}
         </p>
+        ${log.note ? `<p class="muted small" style="margin:0 0 8px; font-style:italic;">“${log.note}”</p>` : ''}
         <div class="btn-row" style="margin-top:6px;">
           <button id="btn-edit-log" class="btn btn-secondary" style="padding:10px;">Edit Check-In</button>
           <button id="btn-undo-log" class="btn btn-secondary" style="padding:10px;">Undo</button>
@@ -332,6 +421,7 @@
         <button id="btn-start-stopwatch" class="btn btn-secondary" style="flex:0.85;">⏱ Timer</button>
         <button id="btn-complete-workout" class="btn btn-primary" style="flex:1.4;">Complete & Check-In</button>
       </div>
+      <button id="btn-log-custom" class="btn btn-secondary" style="margin-top:8px; padding:10px; font-size:0.84rem;">✎ Did something different? Log actual workout</button>
     `;
 
     container.innerHTML = `
@@ -368,6 +458,8 @@
         <div class="chip-row">${chipsHtml}</div>
 
         ${swimHtml}
+
+        ${workout.intervalBanner ? `<div class="interval-callout">⚡ <strong>Progression Upgrade:</strong> ${workout.intervalBanner}</div>` : ''}
 
         <div class="exercise-list">${exercisesHtml}</div>
 
@@ -427,6 +519,28 @@
       });
     });
 
+    // Save strength weight/reps inputs on change
+    const bindLoadInput = (idx) => {
+      const kgEl = container.querySelector(`[data-load-kg="${idx}"]`);
+      const repsEl = container.querySelector(`[data-load-reps="${idx}"]`);
+      const ex = workout.exercises[idx];
+      if (!ex) return;
+      saveExerciseLoad(ex.name, selectedDate, kgEl ? kgEl.value : '', repsEl ? repsEl.value : '');
+      saveState();
+    };
+    container.querySelectorAll('[data-load-kg]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        bindLoadInput(Number(inp.getAttribute('data-load-kg')));
+        showToast('Weight saved');
+      });
+    });
+    container.querySelectorAll('[data-load-reps]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        bindLoadInput(Number(inp.getAttribute('data-load-reps')));
+        showToast('Reps saved');
+      });
+    });
+
     if (workout.isSwim) {
       document.getElementById('swim-minus').addEventListener('click', () => {
         const next = Math.max(2, swimLaps - 2);
@@ -448,11 +562,15 @@
     }
     const compBtn = document.getElementById('btn-complete-workout');
     if (compBtn) {
-      compBtn.addEventListener('click', () => openCheckInModal(selectedDate, workout));
+      compBtn.addEventListener('click', () => openCheckInModal(selectedDate, workout, false));
+    }
+    const customBtn = document.getElementById('btn-log-custom');
+    if (customBtn) {
+      customBtn.addEventListener('click', () => openCheckInModal(selectedDate, workout, true));
     }
     const editBtn = document.getElementById('btn-edit-log');
     if (editBtn) {
-      editBtn.addEventListener('click', () => openCheckInModal(selectedDate, workout));
+      editBtn.addEventListener('click', () => openCheckInModal(selectedDate, workout, Boolean(log.customActivity)));
     }
     const undoBtn = document.getElementById('btn-undo-log');
     if (undoBtn) {
@@ -468,20 +586,73 @@
   }
 
   // ---------- Check-In Modal ----------
-  function openCheckInModal(iso, workout) {
+  function openCheckInModal(iso, workout, startInCustomMode = false) {
     const existing = state.logs[iso] || {};
     let mood = existing.mood || 4;
     let energy = existing.energy || 4;
+    let effort = existing.effort || 'Just Right';
     let shoulder = existing.shoulder || 'Pain-free';
-    const defaultMin = existing.durationMin || (timerState.mode === 'stopwatch' && timerState.seconds >= 60 ? Math.round(timerState.seconds / 60) : workout.estMinutes);
+    let isCustom = startInCustomMode || Boolean(existing.customActivity);
+    let customActivity = existing.customActivity || '';
+    let customType = existing.type || workout.type;
+    let distanceKm = existing.distanceKm != null ? existing.distanceKm : '';
+    let ascentM = existing.ascentM != null ? existing.ascentM : '';
+    let durationVal = existing.durationMin || (timerState.mode === 'stopwatch' && timerState.seconds >= 60 ? Math.round(timerState.seconds / 60) : workout.estMinutes);
+    let avgHrValState = existing.avgHr != null ? existing.avgHr : '';
+    let noteState = existing.note || '';
+
+    const captureInputs = () => {
+      const ca = document.getElementById('m-custom-name');
+      const ct = document.getElementById('m-custom-type');
+      const dk = document.getElementById('m-dist');
+      const am = document.getElementById('m-ascent');
+      const dur = document.getElementById('m-duration');
+      const hr = document.getElementById('m-hr');
+      const nt = document.getElementById('m-note');
+      if (ca) customActivity = ca.value;
+      if (ct) customType = ct.value;
+      if (dk) distanceKm = dk.value;
+      if (am) ascentM = am.value;
+      if (dur) durationVal = dur.value;
+      if (hr) avgHrValState = hr.value;
+      if (nt) noteState = nt.value;
+    };
 
     const renderModal = () => {
       openModal(`
         <div class="modal-header">
-          <h2>Quick Post-Workout Check-In</h2>
+          <h2>${isCustom ? 'Log Actual Workout' : 'Quick Post-Workout Check-In'}</h2>
           <button class="close-btn" id="m-close">✕</button>
         </div>
-        <p class="muted small" style="margin-top:0;">${formatPrettyDate(iso)} · ${workout.title} (${workout.variantLabel})</p>
+        <p class="muted small" style="margin-top:0;">${formatPrettyDate(iso)} · Planned: ${workout.title} (${workout.variantLabel})</p>
+
+        <div class="chip-row" style="margin:0 0 12px;">
+          <button type="button" class="chip ${!isCustom ? 'active' : ''}" id="mode-planned">Did Planned Workout</button>
+          <button type="button" class="chip ${isCustom ? 'active' : ''}" id="mode-custom">Did Something Different</button>
+        </div>
+
+        ${isCustom ? `
+          <div class="field">
+            <label>What did you actually do?</label>
+            <input type="text" id="m-custom-name" value="${customActivity.replace(/"/g, '&quot;')}" placeholder="e.g. Neighborhood Hill Walk, 27m Pool Swim, Road Bike" />
+          </div>
+          <div class="field">
+            <label>Activity Category</label>
+            <select id="m-custom-type">
+              <option value="cardio" ${customType==='cardio'?'selected':''}>Cardio (Walk / Bike / Swim / Row / Incline)</option>
+              <option value="strength" ${customType==='strength'?'selected':''}>Strength Training</option>
+              <option value="outdoor" ${customType==='outdoor'?'selected':''}>Outdoor Hike / Adventure</option>
+              <option value="recovery" ${customType==='recovery'?'selected':''}>Recovery / Mobility</option>
+            </select>
+          </div>
+        ` : ''}
+
+        <div class="field">
+          <label>How challenging was it? (Auto-scales future intensity)</label>
+          <div class="effort-row" data-group="effort">
+            ${['Too Easy', 'Just Right', 'Hard'].map((ef) => `<button type="button" class="effort-btn ${effort===ef?'selected':''}" data-val="${ef}">${ef}</button>`).join('')}
+          </div>
+        </div>
 
         <div class="field">
           <label>Mood after moving (1 = Low, 5 = Great)</label>
@@ -507,53 +678,76 @@
         <div class="form-grid">
           <div class="field">
             <label>Duration (min)</label>
-            <input type="number" id="m-duration" value="${defaultMin}" min="1" max="240" />
+            <input type="number" id="m-duration" value="${durationVal}" min="1" max="360" />
           </div>
           <div class="field">
-            <label>Garmin Avg HR (optional)</label>
-            <input type="number" id="m-hr" value="${existing.avgHr || ''}" placeholder="e.g. 132" min="60" max="210" />
+            <label>Garmin Avg HR (bpm)</label>
+            <input type="number" id="m-hr" value="${avgHrValState}" placeholder="e.g. 128" min="50" max="210" />
+          </div>
+          <div class="field">
+            <label>Distance km (optional)</label>
+            <input type="number" step="0.01" id="m-dist" value="${distanceKm}" placeholder="e.g. 3.01" min="0" />
+          </div>
+          <div class="field">
+            <label>Ascent m (optional)</label>
+            <input type="number" id="m-ascent" value="${ascentM}" placeholder="e.g. 54" min="0" />
           </div>
         </div>
 
         <div class="field">
           <label>Quick note (optional)</label>
-          <input type="text" id="m-note" value="${(existing.note || '').replace(/"/g, '&quot;')}" placeholder="e.g. Listened to podcast, felt easy" />
+          <input type="text" id="m-note" value="${noteState.replace(/"/g, '&quot;')}" placeholder="e.g. Added hills, felt smooth" />
         </div>
 
         <button id="m-save" class="btn btn-primary">Save Workout</button>
       `);
 
       document.getElementById('m-close').addEventListener('click', closeModal);
+      document.getElementById('mode-planned').addEventListener('click', () => { captureInputs(); isCustom = false; renderModal(); });
+      document.getElementById('mode-custom').addEventListener('click', () => { captureInputs(); isCustom = true; renderModal(); });
+
+      modalSheet.querySelectorAll('[data-group="effort"] button').forEach((b) => {
+        b.addEventListener('click', () => { captureInputs(); effort = b.dataset.val; renderModal(); });
+      });
       modalSheet.querySelectorAll('[data-group="mood"] button').forEach((b) => {
-        b.addEventListener('click', () => { mood = Number(b.dataset.val); renderModal(); });
+        b.addEventListener('click', () => { captureInputs(); mood = Number(b.dataset.val); renderModal(); });
       });
       modalSheet.querySelectorAll('[data-group="energy"] button').forEach((b) => {
-        b.addEventListener('click', () => { energy = Number(b.dataset.val); renderModal(); });
+        b.addEventListener('click', () => { captureInputs(); energy = Number(b.dataset.val); renderModal(); });
       });
       modalSheet.querySelectorAll('[data-group="shoulder"] button').forEach((b) => {
-        b.addEventListener('click', () => { shoulder = b.dataset.val; renderModal(); });
+        b.addEventListener('click', () => { captureInputs(); shoulder = b.dataset.val; renderModal(); });
       });
 
       document.getElementById('m-save').addEventListener('click', () => {
-        const dur = Number(document.getElementById('m-duration').value) || workout.estMinutes;
-        const avgHrVal = document.getElementById('m-hr').value.trim();
-        const note = document.getElementById('m-note').value.trim();
-        state.logs[iso] = {
+        captureInputs();
+        const dur = Number(durationVal) || workout.estMinutes;
+        const avgHrNum = String(avgHrValState).trim() ? Number(avgHrValState) : null;
+        const distNum = String(distanceKm).trim() ? Number(distanceKm) : null;
+        const ascentNum = String(ascentM).trim() ? Number(ascentM) : null;
+        const cleanCustom = isCustom ? (customActivity.trim() || 'Custom Workout') : null;
+        const newLog = {
           ...(state.logs[iso] || {}),
           completed: true,
           variantKey: workout.variantKey,
-          type: workout.type,
+          type: isCustom ? customType : workout.type,
+          customActivity: cleanCustom,
+          distanceKm: distNum,
+          ascentM: ascentNum,
           durationMin: dur,
+          effort,
           mood,
           energy,
           shoulder,
-          avgHr: avgHrVal ? Number(avgHrVal) : null,
-          note
+          avgHr: avgHrNum,
+          note: noteState.trim()
         };
+        state.logs[iso] = newLog;
+        const levelMsg = evaluateAutoProgression(iso, newLog);
         saveState();
         closeModal();
         renderAll();
-        showToast('Nice work! Session logged.');
+        showToast(levelMsg || 'Nice work! Session logged.');
       });
     };
 
@@ -599,8 +793,7 @@
   function renderWeek() {
     const container = document.getElementById('week-container');
     const mondayIso = getMondayOfWeek(selectedDate);
-    const weekNum = getProgramWeekForDate(mondayIso);
-    const phase = DATA.WEEK_PHASES[weekNum - 1];
+    const phase = getPhaseForDate(mondayIso);
 
     const days = Array.from({ length: 7 }, (_, i) => {
       const iso = addDays(mondayIso, i);
@@ -627,8 +820,8 @@
             <strong>${dObj.getDate()}</strong>
           </div>
           <div class="week-info">
-            <strong>${w.shortTitle} ${log.completed ? '✓' : ''}</strong>
-            <span class="muted small">${w.variantLabel} · ~${w.estMinutes} min</span>
+            <strong>${log.customActivity ? log.customActivity : w.shortTitle} ${log.completed ? '✓' : ''}</strong>
+            <span class="muted small">${log.completed ? `${log.durationMin || w.estMinutes} min${log.avgHr ? ` · ${log.avgHr} bpm` : ''}${log.distanceKm ? ` · ${log.distanceKm} km` : ''}` : `${w.variantLabel} · ~${w.estMinutes} min`}</span>
           </div>
           <span class="pill ${pillClass}">${w.type}</span>
         </div>
@@ -757,16 +950,20 @@
       `;
     }
 
-    const currentWeek = getProgramWeekForDate(todayIso);
-    const roadmapHtml = DATA.WEEK_PHASES.map((p) => `
-      <div class="phase-card ${p.week === currentWeek ? 'current' : ''}">
-        <div class="section-title" style="margin-bottom:3px;">
-          <span>${p.name}</span>
-          <span class="pill ${p.week === currentWeek ? 'pill-emerald' : 'pill-slate'}">${p.cardioMinutes}m cardio · ${p.strengthSets} sets</span>
+    const currentPhase = getPhaseForDate(todayIso);
+    const lvl = (state.progression && state.progression.level) || 0;
+    const roadmapHtml = DATA.MONTH_BLOCKS.map((blk) => {
+      const isCurrentMonth = (blk.month === currentPhase.month) || (blk.month === 3 && currentPhase.month >= 3);
+      return `
+        <div class="phase-card ${isCurrentMonth ? 'current' : ''}">
+          <div class="section-title" style="margin-bottom:3px;">
+            <span>${blk.title}</span>
+            <span class="pill ${isCurrentMonth ? 'pill-emerald' : 'pill-slate'}">${isCurrentMonth ? `Active · Wk ${currentPhase.week}` : `Weeks ${(blk.month-1)*4+1}–${blk.month*4}`}</span>
+          </div>
+          <p class="muted small" style="margin:0;">${blk.summary}</p>
         </div>
-        <p class="muted small" style="margin:0;">${p.tagline}</p>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
     container.innerHTML = `
       <div class="card">
@@ -791,9 +988,10 @@
 
       <div class="card">
         <div class="section-title">
-          <span>4-Week Monthly Ramp-Up</span>
-          <span class="pill pill-sky">Auto-scales</span>
+          <span>Long-Term Multi-Month Progression</span>
+          <span class="pill pill-sky">Lvl ${lvl >= 0 ? '+' + lvl : lvl}</span>
         </div>
+        <p class="muted small" style="margin:0 0 10px;">Automatically scales across months with smart deload weeks every 4th week, plus bumps up whenever 2 sessions in a row feel "Too Easy".</p>
         ${roadmapHtml}
       </div>
     `;
@@ -893,6 +1091,23 @@
     );
 
     const tweakyCount = completedEntries.filter(([, v]) => v.shoulder === 'Tweaky').length;
+    const strengthEntries = Object.entries(state.exerciseHistory || {}).filter(([, arr]) => arr && arr.length > 0);
+    const strengthHtml = strengthEntries.length
+      ? strengthEntries.map(([name, arr]) => {
+          const first = arr[0];
+          const last = arr[arr.length - 1];
+          const fmt = (e) => `${e.kg != null ? `${e.kg} kg` : 'BW'}${e.reps != null ? ` × ${e.reps}` : ''}`;
+          return `
+            <div class="phase-card">
+              <div class="section-title" style="margin-bottom:2px;">
+                <span class="small">${name}</span>
+                <span class="pill pill-emerald">${arr.length === 1 ? fmt(last) : `${fmt(first)} → ${fmt(last)}`}</span>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<p class="muted small">Enter weights & reps on your Mon/Fri strength days to watch your strength climb here.</p>`;
+
     const lipidsHtml = state.lipids.length
       ? state.lipids.slice(-3).reverse().map((l) => `
           <div class="phase-card">
@@ -947,6 +1162,14 @@
           <span class="pill pill-sky">${tweakyCount === 0 ? 'Shoulder happy' : `${tweakyCount} tweaky`}</span>
         </div>
         ${moodChart}
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>Strength Progression</span>
+          <span class="pill pill-emerald">Progressive Overload</span>
+        </div>
+        ${strengthHtml}
       </div>
 
       <div class="card">
@@ -1008,8 +1231,26 @@
     const p = state.profile;
     const z = DATA.calculateHrZones(p);
     const bmi = (p.weightKg / Math.pow(p.heightCm / 100, 2)).toFixed(1);
+    const curPhase = getPhaseForDate(todayIso);
+    const lvl = (state.progression && state.progression.level) || 0;
 
     container.innerHTML = `
+      <div class="card card-highlight">
+        <div class="section-title">
+          <span>🚀 Adaptive Intensity Level</span>
+          <span class="pill pill-emerald">Level ${lvl >= 0 ? '+' + lvl : lvl}</span>
+        </div>
+        <p class="muted small" style="margin:0 0 10px;">Currently in <strong>${curPhase.blockTitle}</strong> (${curPhase.cardioMinutes} min cardio · ${curPhase.strengthSets} strength sets). Auto-bumps +1 whenever 2 active sessions in a row feel "Too Easy", or adjust manually below:</p>
+        <div class="swim-controls" style="margin-top:4px;">
+          <span class="small muted">Manual override (−1 to +5):</span>
+          <div class="stepper">
+            <button id="lvl-minus" aria-label="Decrease intensity level">−</button>
+            <span>Lvl ${lvl >= 0 ? '+' + lvl : lvl}</span>
+            <button id="lvl-plus" aria-label="Increase intensity level">+</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card card-highlight">
         <div class="section-title">
           <span>⌚ Garmin Venu 2 Heart-Rate Zones</span>
@@ -1055,6 +1296,23 @@
         </div>
       </div>
     `;
+
+    document.getElementById('lvl-minus').addEventListener('click', () => {
+      if (!state.progression) state.progression = { level: 0, lastChangedDate: null };
+      state.progression.level = Math.max(-1, state.progression.level - 1);
+      state.progression.lastChangedDate = todayIso;
+      saveState();
+      renderAll();
+      showToast(`Intensity set to Level ${state.progression.level >= 0 ? '+' + state.progression.level : state.progression.level}`);
+    });
+    document.getElementById('lvl-plus').addEventListener('click', () => {
+      if (!state.progression) state.progression = { level: 0, lastChangedDate: null };
+      state.progression.level = Math.min(5, state.progression.level + 1);
+      state.progression.lastChangedDate = todayIso;
+      saveState();
+      renderAll();
+      showToast(`Intensity set to Level +${state.progression.level}`);
+    });
 
     document.getElementById('btn-save-profile').addEventListener('click', () => {
       state.profile.age = Number(document.getElementById('p-age').value) || 42;

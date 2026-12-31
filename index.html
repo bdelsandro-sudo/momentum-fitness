@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Momentum" />
+  <title>Momentum — Personal Fitness</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div>
+        <div class="brand-row">
+          <span class="brand-dot"></span>
+          <h1 class="brand-title">Momentum</h1>
+          <span id="phase-pill" class="pill pill-emerald">Week 1</span>
+        </div>
+        <p id="header-subtitle" class="header-sub">Time-efficient, shoulder-safe plan</p>
+      </div>
+      <button id="btn-prehab-quick" class="icon-chip" title="5-Min Shoulder Prehab">
+        <span aria-hidden="true">🩹</span>
+        <span>Shoulder 5m</span>
+      </button>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main id="main-content" class="main-content">
+      <!-- TAB 1: TODAY -->
+      <section id="tab-today" class="tab-view active" aria-label="Today's Workout">
+        <div id="today-container"></div>
+      </section>
+
+      <!-- TAB 2: WEEK -->
+      <section id="tab-week" class="tab-view" aria-label="Weekly Schedule">
+        <div id="week-container"></div>
+      </section>
+
+      <!-- TAB 3: MONTH -->
+      <section id="tab-month" class="tab-view" aria-label="Monthly Schedule">
+        <div id="month-container"></div>
+      </section>
+
+      <!-- TAB 4: PROGRESS -->
+      <section id="tab-progress" class="tab-view" aria-label="Progress and Biometrics">
+        <div id="progress-container"></div>
+      </section>
+
+      <!-- TAB 5: PROFILE -->
+      <section id="tab-profile" class="tab-view" aria-label="Profile and Garmin Settings">
+        <div id="profile-container"></div>
+      </section>
+    </main>
+
+    <!-- Floating Rest / Session Timer Bar (visible when active) -->
+    <div id="timer-bar" class="timer-bar hidden" role="status" aria-live="polite">
+      <div class="timer-info">
+        <span id="timer-label" class="timer-label">Rest Timer</span>
+        <span id="timer-display" class="timer-display">01:00</span>
+      </div>
+      <div class="timer-actions">
+        <button id="timer-toggle" class="btn-tiny">Pause</button>
+        <button id="timer-add" class="btn-tiny">+15s</button>
+        <button id="timer-close" class="btn-tiny btn-tiny-ghost" aria-label="Close timer">✕</button>
+      </div>
+    </div>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="Primary Navigation">
+      <button class="nav-item active" data-tab="today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Today</span>
+      </button>
+      <button class="nav-item" data-tab="week">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/></svg>
+        <span>Week</span>
+      </button>
+      <button class="nav-item" data-tab="month">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4M16 2v4M3 9h18M8 13h2M14 13h2M8 17h2M14 17h2"/></svg>
+        <span>Month</span>
+      </button>
+      <button class="nav-item" data-tab="progress">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+        <span>Progress</span>
+      </button>
+      <button class="nav-item" data-tab="profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+        <span>Profile</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal Backdrop -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-sheet" class="modal-sheet"></div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="workouts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

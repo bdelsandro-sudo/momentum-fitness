@@ -60,7 +60,8 @@
             : [{ date: todayIso, kg: (parsed.profile && parsed.profile.weightKg) || 97.1 }],
           lipids: Array.isArray(parsed.lipids) ? parsed.lipids : [],
           progression: { level: 0, lastChangedDate: null, ...(parsed.progression || {}) },
-          exerciseHistory: parsed.exerciseHistory || {}
+          exerciseHistory: parsed.exerciseHistory || {},
+          shoulderRehab: { phase: 1, sessions: [], ...(parsed.shoulderRehab || {}) }
         };
       }
     } catch (e) {
@@ -74,7 +75,8 @@
       weights: [{ date: todayIso, kg: DATA.DEFAULT_PROFILE.weightKg }],
       lipids: [],
       progression: { level: 0, lastChangedDate: null },
-      exerciseHistory: {}
+      exerciseHistory: {},
+      shoulderRehab: { phase: 1, sessions: [] }
     };
   }
 
@@ -115,7 +117,25 @@
     const weeksElapsed = getTotalWeeksElapsed(iso);
     const preferredVariant = log.variantKey || state.variantPrefs[tplIdx] || Object.keys(tpl.variants)[0];
     const lvl = (state.progression && state.progression.level) || 0;
-    return DATA.resolveWorkout(tpl, preferredVariant, weeksElapsed, state.profile.poolLengthM || 27, lvl);
+    const sPhase = (state.shoulderRehab && state.shoulderRehab.phase) || 1;
+    return DATA.resolveWorkout(tpl, preferredVariant, weeksElapsed, state.profile.poolLengthM || 27, lvl, sPhase);
+  }
+
+  function recordShoulderSession(dateIso, feel = 'Pain-free', source = 'planned') {
+    if (!state.shoulderRehab) state.shoulderRehab = { phase: 1, sessions: [] };
+    const phase = state.shoulderRehab.phase || 1;
+    const idx = state.shoulderRehab.sessions.findIndex((s) => s.date === dateIso);
+    const entry = { date: dateIso, phase, feel, source };
+    if (idx >= 0) state.shoulderRehab.sessions[idx] = entry;
+    else state.shoulderRehab.sessions.push(entry);
+    state.shoulderRehab.sessions.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function getWeeklyShoulderCount(refIso) {
+    const mon = getMondayOfWeek(refIso);
+    const sun = addDays(mon, 6);
+    const sessions = (state.shoulderRehab && state.shoulderRehab.sessions) || [];
+    return sessions.filter((s) => s.date >= mon && s.date <= sun).length;
   }
 
   // Record a strength exercise weight/reps entry for progressive overload memory
@@ -396,8 +416,8 @@
         ? `<button class="rest-btn" data-rest="${ex.restSec}" data-ex="${ex.name}">⏱ Rest ${ex.restSec}s</button>`
         : '';
 
-      // Show progressive-overload weight/reps logger on strength workouts (skip pure warm-ups)
-      const isTrackableStrength = workout.type === 'strength' && idx > 0;
+      // Show progressive-overload weight/reps logger on main strength lifts (skip shoulder rehab warm-ups)
+      const isTrackableStrength = workout.type === 'strength' && !ex.isShoulderRehab;
       let loadHtml = '';
       if (isTrackableStrength) {
         const prev = getPreviousExerciseLoad(ex.name, selectedDate);
@@ -416,12 +436,17 @@
         `;
       }
 
+      const rehabBadge = ex.isShoulderRehab
+        ? `<span class="pill pill-amber">🩹 Shoulder P${workout.shoulderPhase.phase}</span>`
+        : '';
+
       return `
         <div class="exercise-item ${isDone ? 'done' : ''}">
           <button class="exercise-check" data-check="${idx}" aria-label="Mark ${ex.name} done">${isDone ? '✓' : ''}</button>
           <div class="exercise-body">
             <div class="exercise-title">${ex.name}</div>
             <div class="exercise-meta">
+              ${rehabBadge}
               <span class="pill pill-slate">${ex.sets > 1 ? `${ex.sets} sets × ` : ''}${ex.reps}</span>
               ${restBtn}
             </div>
@@ -806,6 +831,9 @@
           note: noteState.trim()
         };
         state.logs[iso] = newLog;
+        if (workout.includesShoulderRehab && !isCustom) {
+          recordShoulderSession(iso, shoulder, 'planned');
+        }
         const levelMsg = evaluateAutoProgression(iso, newLog, workout.estMinutes);
         saveState();
         closeModal();
@@ -817,40 +845,110 @@
     renderModal();
   }
 
-  // ---------- 5-Min Shoulder Prehab Modal ----------
-  document.getElementById('btn-prehab-quick').addEventListener('click', () => {
-    const p = DATA.SHOULDER_PREHAB;
-    openModal(`
-      <div class="modal-header">
-        <h2>🩹 ${p.title}</h2>
-        <button class="close-btn" id="p-close">✕</button>
-      </div>
-      <p class="muted small" style="margin-top:0;">${p.subtitle} · Equipment: ${p.equipment.join(', ')}</p>
-      <div class="safety-callout" style="margin-bottom:12px;">${p.safetyNote}</div>
-      <div class="exercise-list">
-        ${p.exercises.map((ex) => `
-          <div class="exercise-item">
-            <div class="exercise-body">
-              <div class="exercise-title">${ex.name}</div>
-              <div class="exercise-meta">
-                <span class="pill pill-amber">${ex.sets} × ${ex.reps}</span>
-                <button class="rest-btn" data-prest="${ex.restSec}">⏱ Rest ${ex.restSec}s</button>
-              </div>
-              <p class="exercise-cue">${ex.cue}</p>
-            </div>
+  // ---------- 3-Phase Shoulder Rehab Modal & Standalone Logger ----------
+  function openShoulderModal() {
+    if (!state.shoulderRehab) state.shoulderRehab = { phase: 1, sessions: [] };
+    let viewPhaseNum = state.shoulderRehab.phase || 1;
+    let logFeel = 'Pain-free';
+
+    const renderShoulderModal = () => {
+      const p = DATA.getShoulderPhase(viewPhaseNum);
+      const isCurrentActive = viewPhaseNum === (state.shoulderRehab.phase || 1);
+      const wkCount = getWeeklyShoulderCount(todayIso);
+      const loggedToday = state.shoulderRehab.sessions.some((s) => s.date === todayIso);
+
+      openModal(`
+        <div class="modal-header">
+          <h2>🩹 Shoulder Rehab Program</h2>
+          <button class="close-btn" id="p-close">✕</button>
+        </div>
+        <p class="muted small" style="margin-top:0;">Built into <strong>Mon, Wed & Fri</strong> (3×/week). This week: <strong>${wkCount}/3 done</strong>.</p>
+
+        <div class="chip-row" style="margin:0 0 10px;">
+          ${DATA.SHOULDER_PHASES.map((sp) => `
+            <button type="button" class="chip ${viewPhaseNum === sp.phase ? 'active' : ''}" data-sphase="${sp.phase}">
+              Phase ${sp.phase}${sp.phase === state.shoulderRehab.phase ? ' ★' : ''}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="phase-card current">
+          <div class="section-title" style="margin-bottom:3px;">
+            <span>${p.name}</span>
+            <span class="pill pill-amber">~${p.durationMin} min</span>
           </div>
-        `).join('')}
-      </div>
-      <p class="muted small" style="margin-top:12px;">Tip: Do this 3–4×/week with a light resistance band. Because the injury is 6 years old, consider a 1-time physical therapy check if overhead movement stays pinchy.</p>
-    `);
-    document.getElementById('p-close').addEventListener('click', closeModal);
-    modalSheet.querySelectorAll('[data-prest]').forEach((b) => {
-      b.addEventListener('click', () => {
-        closeModal();
-        startCountdown(Number(b.dataset.prest), 'Shoulder Prehab Rest');
+          <p class="muted small" style="margin:0;">${p.monthLabel} · ${p.goal}</p>
+        </div>
+
+        ${!isCurrentActive ? `
+          <button id="btn-set-sphase" class="btn btn-secondary" style="padding:10px; margin-bottom:10px;">Set Phase ${p.phase} as My Active Program</button>
+        ` : ''}
+
+        <div class="safety-callout" style="margin-bottom:12px;">${p.safetyNote}</div>
+
+        <div class="exercise-list">
+          ${p.exercises.map((ex) => `
+            <div class="exercise-item">
+              <div class="exercise-body">
+                <div class="exercise-title">${ex.name}</div>
+                <div class="exercise-meta">
+                  <span class="pill pill-amber">${ex.sets} × ${ex.reps}</span>
+                  <button class="rest-btn" data-prest="${ex.restSec}">⏱ Rest ${ex.restSec}s</button>
+                </div>
+                <p class="exercise-cue">${ex.cue}</p>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="card" style="margin-top:14px; margin-bottom:0; background:var(--surface);">
+          <div class="section-title" style="margin-bottom:6px;">
+            <span>Log Standalone Shoulder Session</span>
+            ${loggedToday ? `<span class="pill pill-emerald">Logged today ✓</span>` : ''}
+          </div>
+          <div class="chip-row" style="margin:0 0 10px;">
+            ${['Pain-free', 'Mild stiffness', 'Tweaky'].map((f) => `<button type="button" class="chip ${logFeel === f ? 'active' : ''}" data-sfeel="${f}">${f}</button>`).join('')}
+          </div>
+          <button id="btn-log-shoulder" class="btn btn-primary">${loggedToday ? 'Update Today’s Shoulder Log' : '✓ Log Shoulder Rehab Today'}</button>
+        </div>
+      `);
+
+      document.getElementById('p-close').addEventListener('click', closeModal);
+      modalSheet.querySelectorAll('[data-sphase]').forEach((b) => {
+        b.addEventListener('click', () => { viewPhaseNum = Number(b.dataset.sphase); renderShoulderModal(); });
       });
-    });
-  });
+      modalSheet.querySelectorAll('[data-sfeel]').forEach((b) => {
+        b.addEventListener('click', () => { logFeel = b.dataset.sfeel; renderShoulderModal(); });
+      });
+      const setPhaseBtn = document.getElementById('btn-set-sphase');
+      if (setPhaseBtn) {
+        setPhaseBtn.addEventListener('click', () => {
+          state.shoulderRehab.phase = viewPhaseNum;
+          saveState();
+          renderAll();
+          renderShoulderModal();
+          showToast(`Active Shoulder Rehab set to Phase ${viewPhaseNum}.`);
+        });
+      }
+      modalSheet.querySelectorAll('[data-prest]').forEach((b) => {
+        b.addEventListener('click', () => {
+          closeModal();
+          startCountdown(Number(b.dataset.prest), 'Shoulder Rehab Rest');
+        });
+      });
+      document.getElementById('btn-log-shoulder').addEventListener('click', () => {
+        recordShoulderSession(todayIso, logFeel, 'standalone');
+        saveState();
+        closeModal();
+        renderAll();
+        showToast(`Shoulder Rehab logged (${getWeeklyShoulderCount(todayIso)}/3 this week)!`);
+      });
+    };
+
+    renderShoulderModal();
+  }
+
+  document.getElementById('btn-prehab-quick').addEventListener('click', openShoulderModal);
 
   // ---------- TAB 2: WEEK ----------
   function renderWeek() {
@@ -1191,6 +1289,13 @@
         }).join('')
       : `<p class="muted small">Log Avg HR, duration, and distance on your cardio days to track aerobic efficiency here.</p>`;
 
+    const shoulderSessions = (state.shoulderRehab && state.shoulderRehab.sessions) || [];
+    const curShoulderPhaseNum = (state.shoulderRehab && state.shoulderRehab.phase) || 1;
+    const curShoulderPhase = DATA.getShoulderPhase(curShoulderPhaseNum);
+    const weeklyShoulder = getWeeklyShoulderCount(todayIso);
+    const painFreeInPhase = shoulderSessions.filter((s) => s.phase === curShoulderPhaseNum && s.feel === 'Pain-free').length;
+    const readyToAdvanceShoulder = curShoulderPhaseNum < 3 && painFreeInPhase >= 9;
+
     const tweakyCount = completedEntries.filter(([, v]) => v.shoulder === 'Tweaky').length;
     const strengthEntries = Object.entries(state.exerciseHistory || {}).filter(([, arr]) => arr && arr.length > 0);
     const strengthHtml = strengthEntries.length
@@ -1265,6 +1370,21 @@
         ${moodChart}
       </div>
 
+      <div class="card card-highlight">
+        <div class="section-title">
+          <span>🩹 Shoulder Rehab Progress</span>
+          <span class="pill pill-amber">${weeklyShoulder}/3 this week</span>
+        </div>
+        <p class="muted small" style="margin:0 0 8px;">
+          <strong>${curShoulderPhase.name}</strong> · ${shoulderSessions.length} total sessions (${painFreeInPhase} pain-free in Phase ${curShoulderPhaseNum})
+        </p>
+        <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.round((weeklyShoulder / 3) * 100))}%"></div></div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button id="btn-prog-shoulder" class="btn btn-secondary" style="padding:10px;">Open / Log Shoulder Rehab</button>
+          ${readyToAdvanceShoulder ? `<button id="btn-advance-shoulder" class="btn btn-primary" style="padding:10px;">Advance to Phase ${curShoulderPhaseNum + 1} →</button>` : ''}
+        </div>
+      </div>
+
       <div class="card">
         <div class="section-title">
           <span>Cardio Efficiency (Garmin HR & Pace)</span>
@@ -1289,6 +1409,17 @@
         ${lipidsHtml}
       </div>
     `;
+
+    document.getElementById('btn-prog-shoulder').addEventListener('click', openShoulderModal);
+    const advShoulderBtn = document.getElementById('btn-advance-shoulder');
+    if (advShoulderBtn) {
+      advShoulderBtn.addEventListener('click', () => {
+        state.shoulderRehab.phase = Math.min(3, curShoulderPhaseNum + 1);
+        saveState();
+        renderAll();
+        showToast(`🎉 Advanced to Shoulder Rehab Phase ${state.shoulderRehab.phase}!`);
+      });
+    }
 
     document.getElementById('btn-log-weight').addEventListener('click', () => {
       const val = parseFloat(document.getElementById('input-weight').value);

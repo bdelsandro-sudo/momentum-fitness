@@ -120,46 +120,68 @@ window.MOMENTUM_DATA = (() => {
     };
   }
 
-  // Standalone 5-Minute Shoulder Prehab (Resistance Band + Yoga Mat)
+  // 3-Phase Long-Term Shoulder Rehab Progression (Month 1 -> Month 2 -> Month 3+)
+  // Designed for old overhead-press impingement: zero vertical overhead pressing until Phase 3 angled bridge.
+  const SHOULDER_PHASES = [
+    {
+      phase: 1,
+      name: 'Phase 1: Calm & Activate',
+      monthLabel: 'Month 1 (Weeks 1–4)',
+      goal: 'Wake up the rotator cuff & lower traps below shoulder height with zero pinching.',
+      durationMin: 6,
+      safetyNote: 'Every rep must feel like gentle muscle warmth — never sharp pinching at the front/top of the shoulder.',
+      exercises: [
+        { name: 'Banded External Rotations (Elbow Pinned)', sets: 2, reps: '12–15 / side', restSec: 30, cue: 'Tuck a folded towel between elbow and ribs. Rotate forearm outward slowly, 3-sec return.' },
+        { name: 'Band Pull-Aparts (Palms Up)', sets: 2, reps: '15 slow reps', restSec: 30, cue: 'Light band at chest height, thumbs pointing out. Squeeze shoulder blades down and back.' },
+        { name: 'Scapular Wall Slides (Pain-Free Range)', sets: 2, reps: '8–10 reps', restSec: 30, cue: 'Forearms vertical on wall; slide up ONLY as high as 100% pain-free. Keep ribs down.' }
+      ]
+    },
+    {
+      phase: 2,
+      name: 'Phase 2: Scapular Control & Strength',
+      monthLabel: 'Month 2 (Weeks 5–8)',
+      goal: 'Build serratus anterior, mid/lower trap, and rotator cuff tendon capacity through mid-range.',
+      durationMin: 8,
+      safetyNote: 'Advance here once Phase 1 feels consistently pain-free. Drop back to Phase 1 anytime if tweaky.',
+      exercises: [
+        { name: 'Banded Face Pulls + External Rotation', sets: 3, reps: '12–15 reps', restSec: 30, cue: 'Anchor band to pull-up bar. Pull toward forehead while rotating thumbs backward.' },
+        { name: 'Banded Wall Slides (Band Around Wrists)', sets: 2, reps: '10 slow reps', restSec: 30, cue: 'Gentle outward tension on light band as forearms slide up wall. Stop before any pinch.' },
+        { name: 'Side-Lying External Rotation (Light DB 1–3 kg or Band)', sets: 2, reps: '12 / side', restSec: 30, cue: 'Lie on yoga mat, top elbow pinned to ribs. Slow 3-sec lowering.' },
+        { name: 'Prone Y-T-W Raises (Yoga Mat, No Weight)', sets: 2, reps: '6 each letter', restSec: 30, cue: 'Lie face down, thumbs up, small controlled lifts — focus on upper back, not neck.' }
+      ]
+    },
+    {
+      phase: 3,
+      name: 'Phase 3: Overhead Tolerance & Bulletproofing',
+      monthLabel: 'Month 3+ (Weeks 9+)',
+      goal: 'Safely rebuild upward rotation and angled pressing strength without returning to impingement.',
+      durationMin: 9,
+      safetyNote: 'Only perform 90/90 rotations and angled pressing if 100% pain-free. Still avoid heavy strict barbell military press.',
+      exercises: [
+        { name: '90/90 Banded External Rotations', sets: 2, reps: '12 / side', restSec: 30, cue: 'Elbow lifted to shoulder height, rotate forearm up smoothly. If pinchy, keep elbow pinned to ribs.' },
+        { name: 'Half-Kneeling Landmine or 45° Neutral DB Press (Light)', sets: 2, reps: '10 / side', restSec: 45, cue: 'Press at a 45° forward angle (never straight vertical). Best bridge back to overhead strength.' },
+        { name: 'Bottoms-Up Light Carry (or High-Tension Face Pulls)', sets: 2, reps: '30 sec / side', restSec: 30, cue: 'Light dumbbell/KB held at shoulder height with elbow tucked; forces deep rotator cuff stability.' },
+        { name: 'Active Scapular Pull-Up Hangs (Feet Assisted if Needed)', sets: 2, reps: '8–10 reps', restSec: 30, cue: 'Hang from pull-up bar with straight arms, pull shoulder blades DOWN away from ears, pause 2 sec.' }
+      ]
+    }
+  ];
+
+  // Keep SHOULDER_PREHAB pointing to Phase 1 for backwards compatibility
   const SHOULDER_PREHAB = {
     id: 'shoulder-prehab',
-    title: '5-Min Shoulder Prehab',
-    subtitle: 'Rotator cuff & scapular stability (zero overhead impingement)',
-    durationMin: 5,
+    title: 'Shoulder Rehab Program',
+    subtitle: '3-Phase progressive rotator cuff & scapular plan',
+    durationMin: 6,
     garminProfile: 'Strength or Yoga',
-    equipment: ['Resistance Band', 'Wall / Yoga Mat'],
-    safetyNote: 'Every rep should feel like gentle muscle warmth — never sharp pinching at the front or top of the shoulder. Stop any move that feels tweaky.',
-    exercises: [
-      {
-        name: 'Band Pull-Aparts',
-        sets: 2,
-        reps: '12–15 slow reps',
-        restSec: 30,
-        cue: 'Light band at chest height, palms up (thumbs out). Squeeze shoulder blades gently together without shrugging.'
-      },
-      {
-        name: 'Banded External Rotations',
-        sets: 2,
-        reps: '12 / side',
-        restSec: 30,
-        cue: 'Pin elbow to your ribs (tuck a folded towel between elbow and side). Rotate forearm outward slowly, 3-second return.'
-      },
-      {
-        name: 'Scapular Wall Slides (Forearms on Wall)',
-        sets: 2,
-        reps: '8–10 reps',
-        restSec: 30,
-        cue: 'Forearms vertical against wall, slide up only as high as completely pain-free. Focus on ribs staying down.'
-      },
-      {
-        name: 'Face Pulls (Band Anchored to Pull-Up Bar)',
-        sets: 2,
-        reps: '12 reps',
-        restSec: 30,
-        cue: 'Pull band toward forehead with elbows slightly below shoulder height and wrists rotating back.'
-      }
-    ]
+    equipment: ['Resistance Band', 'Wall / Yoga Mat', 'Pull-Up Bar'],
+    safetyNote: SHOULDER_PHASES[0].safetyNote,
+    exercises: SHOULDER_PHASES[0].exercises
   };
+
+  function getShoulderPhase(phaseNum = 1) {
+    const idx = Math.max(0, Math.min(SHOULDER_PHASES.length - 1, (Number(phaseNum) || 1) - 1));
+    return SHOULDER_PHASES[idx];
+  }
 
   // Weekly Template (Mon=1 .. Sun=0 in JS Date.getDay(); we index 0=Mon .. 6=Sun)
   const WEEKLY_TEMPLATE = [
@@ -168,9 +190,10 @@ window.MOMENTUM_DATA = (() => {
       dayName: 'Mon',
       fullDay: 'Monday',
       type: 'strength',
-      title: 'Lower Body + Core + Shoulder Prehab',
-      shortTitle: 'Lower + Core',
-      benefit: 'Big leg muscles burn the most glucose & triglycerides per minute.',
+      includesShoulderRehab: true,
+      title: 'Lower Body + Core + Shoulder Rehab',
+      shortTitle: 'Lower + Shoulder',
+      benefit: 'Big leg muscles burn the most glucose & triglycerides, paired with your progressive Shoulder Rehab block (1 of 3/wk).',
       garminProfile: 'Strength',
       targetZone: 'z1-z2',
       variants: {
@@ -178,7 +201,6 @@ window.MOMENTUM_DATA = (() => {
           label: 'Fitness Room',
           durationOffset: 0,
           exercises: [
-            { name: 'Band Pull-Aparts + External Rotations (Warm-up)', sets: 2, reps: '12 each', restSec: 30, cue: 'Quick 3-min shoulder wake-up before lifting.' },
             { name: 'Goblet Squat or Leg Press', sets: 'week', reps: '10–12 reps', restSec: 75, cue: 'Controlled 2-sec lower, drive through mid-foot.' },
             { name: 'Dumbbell Romanian Deadlift (RDL)', sets: 'week', reps: '10 reps', restSec: 75, cue: 'Soft knees, hinge hips back until hamstrings stretch; flat back.' },
             { name: 'Seated Leg Curl or Step-Ups', sets: 'week', reps: '10 / leg', restSec: 60, cue: 'Steady pace, knee tracks over middle toes.' },
@@ -189,7 +211,6 @@ window.MOMENTUM_DATA = (() => {
           label: 'Apartment Only',
           durationOffset: -3,
           exercises: [
-            { name: 'Band Pull-Aparts + External Rotations', sets: 2, reps: '12 each', restSec: 30, cue: 'Light band, zero shoulder pinch.' },
             { name: 'Bodyweight or Banded Squats', sets: 'week', reps: '12–15 reps', restSec: 60, cue: 'Sit back as if tapping a chair, stand tall.' },
             { name: 'Banded Good Mornings / Hip Hinges', sets: 'week', reps: '12 reps', restSec: 60, cue: 'Stand on band, hinge at hips with a flat back.' },
             { name: 'Reverse Lunges (Hold Parallel Bars for Balance)', sets: 'week', reps: '8–10 / leg', restSec: 60, cue: 'Use parallel bars for light support if needed.' },
@@ -200,7 +221,6 @@ window.MOMENTUM_DATA = (() => {
           label: 'Low Energy (10 Min)',
           durationFixed: 10,
           exercises: [
-            { name: 'Band Pull-Aparts', sets: 2, reps: '12 reps', restSec: 20, cue: 'Just get the blood moving.' },
             { name: 'Bodyweight Squats', sets: 2, reps: '12 reps', restSec: 45, cue: 'Smooth and easy.' },
             { name: 'Glute Bridges (Yoga Mat)', sets: 2, reps: '12 reps', restSec: 40, cue: 'Squeeze glutes at the top for 1 second.' },
             { name: 'Brisk 3-Min Walk Around Apartment/Hall', sets: 1, reps: '3 min', restSec: 0, cue: 'Done! Streak protected.' }
@@ -271,25 +291,25 @@ window.MOMENTUM_DATA = (() => {
       dayName: 'Wed',
       fullDay: 'Wednesday',
       type: 'recovery',
-      title: 'Active Recovery + Shoulder Care',
-      shortTitle: 'Recovery',
-      benefit: 'Recovery is when tissues adapt and energy rebounds.',
-      garminProfile: 'Walk (Optional)',
+      includesShoulderRehab: true,
+      title: 'Shoulder Rehab + Active Recovery',
+      shortTitle: 'Shoulder Rehab',
+      benefit: 'Dedicated mid-week Shoulder Rehab session (2 of 3/wk) so your shoulder heals consistently while legs recover.',
+      garminProfile: 'Strength / Yoga (Optional Walk)',
       targetZone: 'z1',
       variants: {
         apartment: {
-          label: 'Rest + 5m Shoulder',
+          label: 'Shoulder Rehab (8m)',
           durationFixed: 10,
           exercises: [
-            { name: '5-Min Band Shoulder Prehab', sets: 1, reps: '4 moves', restSec: 30, cue: 'Band pull-aparts, external rotations, wall slides, face pulls.' },
-            { name: 'Optional Easy Walk', sets: 1, reps: '10–15 min', restSec: 0, cue: 'Completely optional — enjoy the break!' }
+            { name: 'Optional Easy Walk (10–15 min)', sets: 1, reps: '10–15 min', restSec: 0, cue: 'Completely optional — your Shoulder Rehab block above is today’s main win!' }
           ]
         },
         minimal: {
-          label: 'Full Rest Day',
-          durationFixed: 5,
+          label: 'Quick Shoulder Only (5m)',
+          durationFixed: 6,
           exercises: [
-            { name: 'Full Rest & Hydration', sets: 1, reps: 'All day', restSec: 0, cue: 'Rest days are part of the plan. Tap complete to keep your rhythm.' }
+            { name: 'Hydrate & Rest After Shoulder Rehab', sets: 1, reps: 'Rest', restSec: 0, cue: 'Check off your Shoulder Rehab moves above and enjoy the recovery day.' }
           ]
         }
       }
@@ -375,9 +395,10 @@ window.MOMENTUM_DATA = (() => {
       dayName: 'Fri',
       fullDay: 'Friday',
       type: 'strength',
-      title: 'Upper Body (Shoulder-Safe) + Carry',
-      shortTitle: 'Upper (Safe)',
-      benefit: '2:1 pull-to-push ratio strengthens the upper back and protects your shoulder. Zero overhead pressing.',
+      includesShoulderRehab: true,
+      title: 'Upper Body (Shoulder-Safe) + Shoulder Rehab',
+      shortTitle: 'Upper + Shoulder',
+      benefit: 'Progressive Shoulder Rehab block (3 of 3/wk) + 2:1 pull-to-push upper body strength. Zero strict overhead pressing.',
       garminProfile: 'Strength',
       targetZone: 'z1-z2',
       variants: {
@@ -385,11 +406,9 @@ window.MOMENTUM_DATA = (() => {
           label: 'Fitness Room',
           durationOffset: 0,
           exercises: [
-            { name: 'Band External Rotations + Pull-Aparts (Warm-up)', sets: 2, reps: '12 each', restSec: 30, cue: 'Prime the rotator cuff before upper-body work.' },
             { name: 'Seated Cable Row or Chest-Supported DB Row', sets: 'week', reps: '10–12 reps', restSec: 75, cue: 'Pull elbows toward hips, squeeze shoulder blades back and down.' },
             { name: 'Neutral-Grip DB Bench Press (or Machine Chest Press)', sets: 'week', reps: '10 reps', restSec: 75, cue: 'Palms facing each other, elbows at ~45° (not flared wide). Pain-free depth only.' },
             { name: 'Lat Pulldown (Neutral/Medium Grip)', sets: 'week', reps: '10–12 reps', restSec: 75, cue: 'Pull to upper chest; stop if top stretch feels pinchy — switch to band rows if so.' },
-            { name: 'Cable or Band Face Pulls', sets: 2, reps: '15 reps', restSec: 45, cue: 'Light weight, slow control. Gold standard for shoulder rehab.' },
             { name: 'Dumbbell Farmer’s Carry', sets: 2, reps: '30–40 sec walk', restSec: 60, cue: 'Stand tall, shoulders packed down. Great for grip, core, and posture.' }
           ]
         },
@@ -397,10 +416,8 @@ window.MOMENTUM_DATA = (() => {
           label: 'Apartment Only',
           durationOffset: -3,
           exercises: [
-            { name: 'Band External Rotations + Pull-Aparts', sets: 2, reps: '12 each', restSec: 30, cue: 'Gentle rotator cuff warm-up.' },
             { name: 'Inverted Rows (Using Parallel Bars)', sets: 'week', reps: '8–12 reps', restSec: 75, cue: 'Lie under parallel bars, knees bent to make it easier, pull chest toward bars.' },
             { name: 'Incline Push-Ups (Hands on Parallel Bars)', sets: 'week', reps: '10–12 reps', restSec: 75, cue: 'Much friendlier on shoulders than floor push-ups or deep dips. Elbows at 45°.' },
-            { name: 'Banded Face Pulls (Anchored to Pull-Up Bar)', sets: 2, reps: '15 reps', restSec: 45, cue: 'Thumbs point back at the finish.' },
             { name: 'Parallel Bar Support Hold (Scapular Depression)', sets: 2, reps: '20–30 sec', restSec: 45, cue: 'Straight arms on parallel bars, push shoulders DOWN away from ears. Do not dip if tweaky.' }
           ]
         },
@@ -408,8 +425,6 @@ window.MOMENTUM_DATA = (() => {
           label: 'Low Energy (10 Min)',
           durationFixed: 10,
           exercises: [
-            { name: 'Band Pull-Aparts', sets: 2, reps: '15 reps', restSec: 25, cue: 'Keep it crisp and light.' },
-            { name: 'Banded External Rotations', sets: 2, reps: '12 / side', restSec: 25, cue: 'Elbow pinned to ribs.' },
             { name: 'Incline Push-Ups (Parallel Bars or Counter)', sets: 2, reps: '10 reps', restSec: 45, cue: 'Smooth and pain-free.' },
             { name: 'Banded Seated Rows', sets: 2, reps: '12 reps', restSec: 45, cue: 'Loop band around feet, sit tall, row to ribs.' }
           ]
@@ -494,17 +509,18 @@ window.MOMENTUM_DATA = (() => {
     }
   ];
 
-  // Resolve dynamic sets / durations for a given elapsed week & adaptive fitnessLevel
-  function resolveWorkout(dayPlan, variantKey, totalWeeksElapsed, poolLengthM = 27, fitnessLevel = 0) {
+  // Resolve dynamic sets / durations for a given elapsed week, adaptive fitnessLevel, and shoulderPhase (1..3)
+  function resolveWorkout(dayPlan, variantKey, totalWeeksElapsed, poolLengthM = 27, fitnessLevel = 0, shoulderPhaseNum = null) {
     const phase = getProgramPhase(totalWeeksElapsed, fitnessLevel);
     const keys = Object.keys(dayPlan.variants);
     const chosenKey = dayPlan.variants[variantKey] ? variantKey : keys[0];
     const variant = dayPlan.variants[chosenKey];
+    const resolvedShoulderPhase = getShoulderPhase(shoulderPhaseNum || Math.min(3, phase.month));
 
     let estMinutes = variant.durationFixed || 28;
     if (!variant.durationFixed) {
       if (dayPlan.type === 'strength') {
-        const baseMin = phase.strengthSets === 2 ? 22 : phase.strengthSets === 3 ? 28 : 34;
+        const baseMin = phase.strengthSets === 2 ? 25 : phase.strengthSets === 3 ? 31 : 36;
         estMinutes = baseMin + (variant.durationOffset || 0);
       } else if (dayPlan.type === 'cardio') {
         estMinutes = phase.cardioMinutes;
@@ -518,7 +534,7 @@ window.MOMENTUM_DATA = (() => {
     const mainSwimLaps = Math.max(8, phase.swimLaps - 6);
     const mainSwimMeters = mainSwimLaps * poolLengthM;
 
-    const exercises = variant.exercises.map((ex) => {
+    const baseExercises = variant.exercises.map((ex) => {
       let sets = ex.sets === 'week' ? phase.strengthSets : ex.sets;
       let reps = ex.reps;
       if (reps === 'cardio_main') reps = `${mainCardioMin} min`;
@@ -526,6 +542,12 @@ window.MOMENTUM_DATA = (() => {
       if (reps === 'swim_main') reps = `${mainSwimLaps} laps (${mainSwimMeters}m)`;
       return { ...ex, sets, reps };
     });
+
+    // Inject progressive Shoulder Rehab block automatically on Mon, Wed, Fri
+    const rehabExercises = dayPlan.includesShoulderRehab
+      ? resolvedShoulderPhase.exercises.map((ex) => ({ ...ex, isShoulderRehab: true }))
+      : [];
+    const exercises = [...rehabExercises, ...baseExercises];
 
     // Show interval upgrade banner on Tuesday cardio (dayIndex 1) when active & not minimal
     const intervalBanner = (dayPlan.dayIndex === 1 && chosenKey !== 'minimal' && phase.intervalCue)
@@ -542,6 +564,7 @@ window.MOMENTUM_DATA = (() => {
       totalSwimLaps: phase.swimLaps,
       totalSwimMeters: phase.swimLaps * poolLengthM,
       intervalBanner,
+      shoulderPhase: resolvedShoulderPhase,
       phase,
       exercises
     };
@@ -551,10 +574,12 @@ window.MOMENTUM_DATA = (() => {
     DEFAULT_PROFILE,
     MONTH_BLOCKS,
     WEEK_PHASES,
+    SHOULDER_PHASES,
     SHOULDER_PREHAB,
     WEEKLY_TEMPLATE,
     calculateHrZones,
     getProgramPhase,
+    getShoulderPhase,
     resolveWorkout
   };
 })();

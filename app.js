@@ -61,7 +61,8 @@
           lipids: Array.isArray(parsed.lipids) ? parsed.lipids : [],
           progression: { level: 0, lastChangedDate: null, ...(parsed.progression || {}) },
           exerciseHistory: parsed.exerciseHistory || {},
-          shoulderRehab: { phase: 1, sessions: [], ...(parsed.shoulderRehab || {}) }
+          shoulderRehab: { phase: 1, sessions: [], ...(parsed.shoulderRehab || {}) },
+          updatedAt: parsed.updatedAt || null
         };
       }
     } catch (e) {
@@ -76,7 +77,8 @@
       lipids: [],
       progression: { level: 0, lastChangedDate: null },
       exerciseHistory: {},
-      shoulderRehab: { phase: 1, sessions: [] }
+      shoulderRehab: { phase: 1, sessions: [] },
+      updatedAt: null
     };
   }
 
@@ -84,13 +86,42 @@
   let activeTab = 'today';
   let selectedDate = todayIso;
   let calendarMonth = new Date(parseIsoDate(todayIso).getFullYear(), parseIsoDate(todayIso).getMonth(), 1);
+  let driveSyncTimer = null;
+  let driveStatusText = '';
+
+  function applyRemoteState(remote) {
+    state = {
+      ...state,
+      ...remote,
+      profile: { ...DATA.DEFAULT_PROFILE, ...(remote.profile || {}) },
+      progression: { level: 0, lastChangedDate: null, ...(remote.progression || {}) },
+      shoulderRehab: { phase: 1, sessions: [], ...(remote.shoulderRehab || {}) }
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {}
+    renderAll();
+  }
+
+  function scheduleDriveSync() {
+    const DRIVE = window.MOMENTUM_DRIVE;
+    if (!DRIVE) return;
+    const cfg = DRIVE.getConfig();
+    if (!cfg.enabled || !cfg.clientId || !DRIVE.hasValidToken()) return;
+    clearTimeout(driveSyncTimer);
+    driveSyncTimer = setTimeout(() => {
+      DRIVE.syncNow(state, applyRemoteState, { interactive: false });
+    }, 1500);
+  }
 
   function saveState() {
+    state.updatedAt = new Date().toISOString();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('Could not save state:', e);
     }
+    scheduleDriveSync();
   }
 
   // Total elapsed weeks since startDate (0, 1, 2, ... for multi-month progression)
@@ -1527,8 +1558,48 @@
       </div>
 
       <div class="card">
-        <div class="section-title"><span>Data Backup (100% Local & Private)</span></div>
-        <p class="muted small" style="margin-top:0;">Everything stays on your device. Export a backup anytime.</p>
+        <div class="section-title">
+          <span>☁️ Google Drive Auto-Sync</span>
+          ${(() => {
+            const dCfg = window.MOMENTUM_DRIVE ? window.MOMENTUM_DRIVE.getConfig() : { enabled: false, connected: false };
+            if (dCfg.connected) return '<span class="pill pill-emerald">Connected</span>';
+            if (dCfg.enabled) return '<span class="pill pill-amber">Reconnect</span>';
+            return '<span class="pill pill-slate">Off</span>';
+          })()}
+        </div>
+        <p class="muted small" style="margin-top:0;">
+          Automatically backs up your progress to a single private file (<code>momentum-fitness-sync.json</code>) in your own Google Drive.
+          ${(() => {
+            const dCfg = window.MOMENTUM_DRIVE ? window.MOMENTUM_DRIVE.getConfig() : {};
+            if (driveStatusText) return `<br/><strong>Status:</strong> ${driveStatusText}`;
+            if (dCfg.lastSyncAt) return `<br/><strong>Last synced:</strong> ${new Date(dCfg.lastSyncAt).toLocaleString()}`;
+            return '';
+          })()}
+        </p>
+        <div class="field">
+          <label>Google OAuth Client ID (Web App)</label>
+          <input type="text" id="p-drive-client" value="${((window.MOMENTUM_DRIVE && window.MOMENTUM_DRIVE.getConfig().clientId) || '').replace(/"/g, '&quot;')}" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
+        </div>
+        <div class="btn-row" style="margin-top:8px;">
+          <button id="btn-drive-connect" class="btn btn-primary" style="padding:11px;">${(window.MOMENTUM_DRIVE && window.MOMENTUM_DRIVE.getConfig().connected) ? 'Sync Now' : 'Connect & Sync Drive'}</button>
+          ${(window.MOMENTUM_DRIVE && window.MOMENTUM_DRIVE.getConfig().enabled) ? '<button id="btn-drive-disconnect" class="btn btn-secondary" style="padding:11px; flex:0.65;">Disconnect</button>' : ''}
+        </div>
+        <details style="margin-top:10px;">
+          <summary class="small muted" style="cursor:pointer;">One-time setup guide (free, ~3 min)</summary>
+          <ol class="small muted" style="padding-left:18px; margin:8px 0 0;">
+            <li>Open <strong>console.cloud.google.com</strong> → create a project (e.g. <em>Momentum Fitness</em>).</li>
+            <li>Go to <strong>APIs & Services → Library</strong> → enable <strong>Google Drive API</strong>.</li>
+            <li>Go to <strong>OAuth consent screen</strong> → choose <strong>External</strong>, add your Gmail as a <strong>Test user</strong>, and save.</li>
+            <li>Go to <strong>Credentials → Create Credentials → OAuth client ID → Web application</strong>.</li>
+            <li>Under <strong>Authorized JavaScript origins</strong>, add: <code>${window.location.origin}</code>.</li>
+            <li>Copy the <strong>Client ID</strong>, paste it above, and tap <strong>Connect & Sync Drive</strong>.</li>
+          </ol>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span>Manual Backup (JSON)</span></div>
+        <p class="muted small" style="margin-top:0;">Everything also stays on your device. Export or import anytime.</p>
         <div class="btn-row">
           <button id="btn-export" class="btn btn-secondary">Export JSON</button>
           <button id="btn-import" class="btn btn-secondary">Import JSON</button>
@@ -1566,6 +1637,34 @@
       renderAll();
       showToast('Profile & HR zones updated.');
     });
+
+    const driveConnectBtn = document.getElementById('btn-drive-connect');
+    if (driveConnectBtn && window.MOMENTUM_DRIVE) {
+      driveConnectBtn.addEventListener('click', async () => {
+        const cid = document.getElementById('p-drive-client').value.trim();
+        if (!cid) {
+          showToast('Paste your Google OAuth Client ID first.');
+          return;
+        }
+        window.MOMENTUM_DRIVE.setClientId(cid);
+        const res = await window.MOMENTUM_DRIVE.syncNow(state, applyRemoteState, { interactive: true });
+        if (res.ok) {
+          showToast(res.direction === 'pulled' ? '☁️ Restored latest data from Google Drive!' : '☁️ Synced to Google Drive!');
+        } else {
+          showToast(res.error || 'Could not sync right now.');
+        }
+        renderProfile();
+      });
+    }
+
+    const driveDiscBtn = document.getElementById('btn-drive-disconnect');
+    if (driveDiscBtn && window.MOMENTUM_DRIVE) {
+      driveDiscBtn.addEventListener('click', () => {
+        window.MOMENTUM_DRIVE.disconnect();
+        renderProfile();
+        showToast('Google Drive sync disconnected.');
+      });
+    }
 
     document.getElementById('btn-export').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -1622,6 +1721,14 @@
     if (activeTab === 'month') renderMonth();
     if (activeTab === 'progress') renderProgress();
     if (activeTab === 'profile') renderProfile();
+  }
+
+  // Listen to Google Drive sync status updates
+  if (window.MOMENTUM_DRIVE) {
+    window.MOMENTUM_DRIVE.onStatus((info) => {
+      driveStatusText = info.message || '';
+      if (activeTab === 'profile') renderProfile();
+    });
   }
 
   // Register Service Worker for offline PWA support

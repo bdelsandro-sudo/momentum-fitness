@@ -1,9 +1,10 @@
-const CACHE_NAME = 'momentum-fitness-v8';
+const CACHE_NAME = 'momentum-fitness-v9';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './workouts.js',
+  './drive-sync.js',
   './app.js',
   './manifest.json',
   './icon.svg'

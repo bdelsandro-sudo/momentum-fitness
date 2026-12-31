@@ -145,26 +145,87 @@
     return list.find((e) => e.date === dateIso) || null;
   }
 
-  // Auto-scale progression level based on recent Effort (RPE) check-ins
-  function evaluateAutoProgression(savedIso, savedLog) {
+  // Auto-scale progression level based on Effort (RPE), Avg HR, and Duration
+  function evaluateAutoProgression(savedIso, savedLog, plannedMinutes) {
     if (!state.progression) state.progression = { level: 0, lastChangedDate: null };
     if (savedLog.type === 'recovery') return null;
+
+    const zones = DATA.calculateHrZones(state.profile);
+    const alreadyChangedRecently = state.progression.lastChangedDate && daysBetween(state.progression.lastChangedDate, savedIso) < 4;
+
+    // 1. Over-pushing HR on a Zone 2 cardio day -> hold steady & coach
+    if ((savedLog.type === 'cardio' || savedLog.type === 'outdoor') && savedLog.avgHr && savedLog.avgHr > zones.z3[1]) {
+      return `💛 Avg HR (${savedLog.avgHr} bpm) was above Zone 2. Holding intensity steady — ease pace slightly next time.`;
+    }
+
+    // 2. Comfortably exceeded planned cardio duration by 6+ min -> bump level
+    if (
+      (savedLog.type === 'cardio' || savedLog.type === 'outdoor') &&
+      !alreadyChangedRecently &&
+      state.progression.level < 5 &&
+      savedLog.effort !== 'Hard' &&
+      savedLog.shoulder !== 'Tweaky' &&
+      plannedMinutes &&
+      savedLog.durationMin >= plannedMinutes + 6 &&
+      (!savedLog.avgHr || savedLog.avgHr <= zones.z3[0])
+    ) {
+      state.progression.level += 1;
+      state.progression.lastChangedDate = savedIso;
+      return `🚀 Strong ${savedLog.durationMin}-min session! Intensity leveled up to Level +${state.progression.level}.`;
+    }
 
     const recentActive = Object.entries(state.logs)
       .filter(([d, v]) => v && v.completed && v.type !== 'recovery' && d <= savedIso)
       .sort(([a], [b]) => a.localeCompare(b));
 
-    if (recentActive.length < 2) return null;
-    const lastTwo = recentActive.slice(-2);
-    const bothTooEasy = lastTwo.every(([, v]) => v.effort === 'Too Easy' && v.shoulder !== 'Tweaky');
-    const alreadyChangedRecently = state.progression.lastChangedDate && daysBetween(state.progression.lastChangedDate, savedIso) < 4;
+    if (recentActive.length >= 2) {
+      const lastTwo = recentActive.slice(-2);
+      const bothTooEasy = lastTwo.every(([, v]) => v.effort === 'Too Easy' && v.shoulder !== 'Tweaky');
 
-    if (bothTooEasy && !alreadyChangedRecently && state.progression.level < 5) {
-      state.progression.level += 1;
-      state.progression.lastChangedDate = savedIso;
-      return `🚀 2 easy sessions in a row! Intensity leveled up to Level ${state.progression.level >= 0 ? '+' + state.progression.level : state.progression.level}.`;
+      if (bothTooEasy && !alreadyChangedRecently && state.progression.level < 5) {
+        state.progression.level += 1;
+        state.progression.lastChangedDate = savedIso;
+        return `🚀 2 easy sessions in a row! Intensity leveled up to Level ${state.progression.level >= 0 ? '+' + state.progression.level : state.progression.level}.`;
+      }
     }
+
+    // 3. Two consecutive cardio sessions with Avg HR below Zone 2 floor -> bump level & nudge harder modality
+    const recentCardio = Object.entries(state.logs)
+      .filter(([d, v]) => v && v.completed && (v.type === 'cardio' || v.type === 'outdoor') && v.avgHr && d <= savedIso)
+      .sort(([a], [b]) => a.localeCompare(b));
+
+    if (recentCardio.length >= 2 && !alreadyChangedRecently && state.progression.level < 5) {
+      const lastTwoCardio = recentCardio.slice(-2);
+      const bothLowHr = lastTwoCardio.every(([, v]) => v.avgHr < zones.z2[0] && v.effort !== 'Hard' && v.shoulder !== 'Tweaky');
+      if (bothLowHr) {
+        state.progression.level += 1;
+        state.progression.lastChangedDate = savedIso;
+        return `📈 Last 2 cardio Avg HRs were below Zone 2 (${zones.z2[0]} bpm). Leveled up to Level +${state.progression.level} — try steeper incline or bike!`;
+      }
+    }
+
     return null;
+  }
+
+  // Generate dynamic HR coaching nudge for the next cardio/outdoor session
+  function getCardioCoachingInsight(beforeIso) {
+    const zones = DATA.calculateHrZones(state.profile);
+    const prevCardio = Object.entries(state.logs)
+      .filter(([d, v]) => v && v.completed && (v.type === 'cardio' || v.type === 'outdoor') && v.avgHr && d < beforeIso)
+      .sort(([a], [b]) => a.localeCompare(b));
+
+    if (!prevCardio.length) return null;
+    const [, last] = prevCardio[prevCardio.length - 1];
+    if (last.avgHr < zones.z2[0]) {
+      return `📊 <strong>HR Coach:</strong> Last cardio Avg HR was <strong>${last.avgHr} bpm</strong> (below your ${zones.z2[0]}–${zones.z2[1]} bpm Zone 2). Today: try +2% steeper incline, higher bike resistance, mountain climb, or 3 min Walk / 45 sec Jog.`;
+    }
+    if (last.avgHr <= zones.z2[1]) {
+      return `🎯 <strong>HR Coach:</strong> Last cardio hit Zone 2 cleanly (<strong>${last.avgHr} bpm</strong> · ${last.durationMin || '—'} min). Keep this exact groove!`;
+    }
+    if (last.avgHr > zones.z3[1]) {
+      return `💛 <strong>HR Coach:</strong> Last cardio Avg HR was <strong>${last.avgHr} bpm</strong> (above Zone 2). Today: dial pace back slightly so you stay in ${zones.z2[0]}–${zones.z2[1]} bpm.`;
+    }
+    return `⚡ <strong>HR Coach:</strong> Last cardio Avg HR was <strong>${last.avgHr} bpm</strong> (brisk Zone 3). Great effort — keep today steady in ${zones.z2[0]}–${zones.z2[1]} bpm.`;
   }
 
   // ---------- Toast ----------
@@ -459,6 +520,8 @@
 
         ${swimHtml}
 
+        ${(workout.type === 'cardio' || workout.type === 'outdoor') && getCardioCoachingInsight(selectedDate) ? `<div class="interval-callout">${getCardioCoachingInsight(selectedDate)}</div>` : ''}
+
         ${workout.intervalBanner ? `<div class="interval-callout">⚡ <strong>Progression Upgrade:</strong> ${workout.intervalBanner}</div>` : ''}
 
         <div class="exercise-list">${exercisesHtml}</div>
@@ -743,7 +806,7 @@
           note: noteState.trim()
         };
         state.logs[iso] = newLog;
-        const levelMsg = evaluateAutoProgression(iso, newLog);
+        const levelMsg = evaluateAutoProgression(iso, newLog, workout.estMinutes);
         saveState();
         closeModal();
         renderAll();
@@ -1090,6 +1153,44 @@
       ''
     );
 
+    const zones = DATA.calculateHrZones(state.profile);
+    const cardioEntries = completedEntries
+      .filter(([, v]) => v.type === 'cardio' || v.type === 'outdoor')
+      .slice(-5)
+      .reverse();
+
+    const cardioHtml = cardioEntries.length
+      ? cardioEntries.map(([d, v]) => {
+          const paceStr = (v.distanceKm && v.distanceKm > 0 && v.durationMin)
+            ? (() => {
+                const secPerKm = Math.round((v.durationMin * 60) / v.distanceKm);
+                const m = Math.floor(secPerKm / 60);
+                const s = String(secPerKm % 60).padStart(2, '0');
+                return `${m}:${s}/km`;
+              })()
+            : null;
+          let hrPill = '';
+          if (v.avgHr) {
+            const cls = v.avgHr < zones.z2[0] ? 'pill-amber' : v.avgHr <= zones.z2[1] ? 'pill-emerald' : 'pill-sky';
+            hrPill = `<span class="pill ${cls}">${v.avgHr} bpm</span>`;
+          }
+          return `
+            <div class="phase-card">
+              <div class="section-title" style="margin-bottom:2px;">
+                <span class="small">${d} · ${v.customActivity || v.variantKey || 'Cardio'}</span>
+                ${hrPill}
+              </div>
+              <div class="small muted">
+                <strong>${v.durationMin || '—'} min</strong>
+                ${v.distanceKm ? ` · ${v.distanceKm} km` : ''}
+                ${paceStr ? ` (${paceStr})` : ''}
+                ${v.ascentM ? ` · ↗ ${v.ascentM} m` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<p class="muted small">Log Avg HR, duration, and distance on your cardio days to track aerobic efficiency here.</p>`;
+
     const tweakyCount = completedEntries.filter(([, v]) => v.shoulder === 'Tweaky').length;
     const strengthEntries = Object.entries(state.exerciseHistory || {}).filter(([, arr]) => arr && arr.length > 0);
     const strengthHtml = strengthEntries.length
@@ -1162,6 +1263,14 @@
           <span class="pill pill-sky">${tweakyCount === 0 ? 'Shoulder happy' : `${tweakyCount} tweaky`}</span>
         </div>
         ${moodChart}
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>Cardio Efficiency (Garmin HR & Pace)</span>
+          <span class="pill pill-sky">Z2: ${zones.z2[0]}–${zones.z2[1]}</span>
+        </div>
+        ${cardioHtml}
       </div>
 
       <div class="card">

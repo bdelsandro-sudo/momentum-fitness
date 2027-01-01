@@ -509,6 +509,46 @@ window.MOMENTUM_DATA = (() => {
     }
   ];
 
+  // Time-efficient 3–4 min general warm-ups for strength days
+  const STRENGTH_WARMUPS = {
+    lower: [
+      {
+        name: 'Easy Pulse Raiser (Bike, Treadmill, or Brisk March)',
+        sets: 1,
+        reps: '3 min',
+        restSec: 0,
+        isWarmup: true,
+        cue: 'Light effort just to warm up knees, hips, and raise heart rate slightly.'
+      },
+      {
+        name: 'Lower-Body Mobility + Ramp-Up',
+        sets: 1,
+        reps: '10 half-squats + 10 hip hinges',
+        restSec: 0,
+        isWarmup: true,
+        cue: 'Slow, smooth range of motion. Do 1 light warm-up set of your first lift before working sets.'
+      }
+    ],
+    upper: [
+      {
+        name: 'Easy Pulse Raiser (Row, Bike, or Brisk Walk)',
+        sets: 1,
+        reps: '3 min',
+        restSec: 0,
+        isWarmup: true,
+        cue: 'Gentle 3-min blood-flow warm-up before shoulder rehab and upper-body lifting.'
+      },
+      {
+        name: 'Thoracic & Scapular Prep',
+        sets: 1,
+        reps: '10 shoulder rolls + 8 chest openers',
+        restSec: 0,
+        isWarmup: true,
+        cue: 'Loosen upper back and ribcage. Your Shoulder Rehab block right below finishes your rotator cuff warm-up!'
+      }
+    ]
+  };
+
   // Resolve dynamic sets / durations for a given elapsed week, adaptive fitnessLevel, and shoulderPhase (1..3)
   function resolveWorkout(dayPlan, variantKey, totalWeeksElapsed, poolLengthM = 27, fitnessLevel = 0, shoulderPhaseNum = null) {
     const phase = getProgramPhase(totalWeeksElapsed, fitnessLevel);
@@ -520,7 +560,7 @@ window.MOMENTUM_DATA = (() => {
     let estMinutes = variant.durationFixed || 28;
     if (!variant.durationFixed) {
       if (dayPlan.type === 'strength') {
-        const baseMin = phase.strengthSets === 2 ? 25 : phase.strengthSets === 3 ? 31 : 36;
+        const baseMin = phase.strengthSets === 2 ? 28 : phase.strengthSets === 3 ? 34 : 39;
         estMinutes = baseMin + (variant.durationOffset || 0);
       } else if (dayPlan.type === 'cardio') {
         estMinutes = phase.cardioMinutes;
@@ -543,11 +583,16 @@ window.MOMENTUM_DATA = (() => {
       return { ...ex, sets, reps };
     });
 
+    // Inject 3–4 min general warm-up on standard Strength days (skip on Low Energy minimal mode)
+    const warmupExercises = (dayPlan.type === 'strength' && chosenKey !== 'minimal')
+      ? (dayPlan.dayIndex === 0 ? STRENGTH_WARMUPS.lower : STRENGTH_WARMUPS.upper)
+      : [];
+
     // Inject progressive Shoulder Rehab block automatically on Mon, Wed, Fri
     const rehabExercises = dayPlan.includesShoulderRehab
       ? resolvedShoulderPhase.exercises.map((ex) => ({ ...ex, isShoulderRehab: true }))
       : [];
-    const exercises = [...rehabExercises, ...baseExercises];
+    const exercises = [...warmupExercises, ...rehabExercises, ...baseExercises];
 
     // Show interval upgrade banner on Tuesday cardio (dayIndex 1) when active & not minimal
     const intervalBanner = (dayPlan.dayIndex === 1 && chosenKey !== 'minimal' && phase.intervalCue)

@@ -447,8 +447,8 @@
         ? `<button class="rest-btn" data-rest="${ex.restSec}" data-ex="${ex.name}">⏱ Rest ${ex.restSec}s</button>`
         : '';
 
-      // Show progressive-overload weight/reps logger on main strength lifts (skip shoulder rehab warm-ups)
-      const isTrackableStrength = workout.type === 'strength' && !ex.isShoulderRehab;
+      // Show progressive-overload weight/reps logger on main strength lifts (skip warm-ups & shoulder rehab)
+      const isTrackableStrength = workout.type === 'strength' && !ex.isShoulderRehab && !ex.isWarmup;
       let loadHtml = '';
       if (isTrackableStrength) {
         const prev = getPreviousExerciseLoad(ex.name, selectedDate);
@@ -467,6 +467,9 @@
         `;
       }
 
+      const warmupBadge = ex.isWarmup
+        ? `<span class="pill pill-sky">🔥 Warm-Up</span>`
+        : '';
       const rehabBadge = ex.isShoulderRehab
         ? `<span class="pill pill-amber">🩹 Shoulder P${workout.shoulderPhase.phase}</span>`
         : '';
@@ -477,7 +480,7 @@
           <div class="exercise-body">
             <div class="exercise-title">${ex.name}</div>
             <div class="exercise-meta">
-              ${rehabBadge}
+              ${warmupBadge}${rehabBadge}
               <span class="pill pill-slate">${ex.sets > 1 ? `${ex.sets} sets × ` : ''}${ex.reps}</span>
               ${restBtn}
             </div>
